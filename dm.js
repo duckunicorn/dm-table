@@ -372,6 +372,7 @@
   document.addEventListener('keydown', e => {
     const tag = e.target.tagName;
     if ((tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.body.dataset.tab === 'notes') return; // keep shortcuts on the soundboard tab only
     const i = '1234567890'.indexOf(e.key);
     if (i >= 0) {
       const btn = $('#sfxGrid').querySelectorAll('[data-sfx]')[i];
