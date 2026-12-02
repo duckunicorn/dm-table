@@ -22,16 +22,39 @@ It's a static site, so it runs on GitHub Pages for free with no server. Your DM 
 - **Players**: a green dot means that player's sound is on.
 - **Hear it here**: switch it off if you're at the same table as your players.
 
+## Campaigns and one-shots
+
+Use the **Playing** menu at the top of the DM screen to switch between campaigns and one-shots, or to add, rename or delete them. Each one has its own notes, saved scenes and assistant chat. Your sound library is shared between them.
+
 ## Notes & AI tab
 
 The DM screen has a second tab for campaign notes and an assistant. Switching tabs doesn't stop the music.
 
 - **Notes:** NPCs, locations, factions, quests, lore, items and session recaps. Markdown works, and `[[Note Title]]` links one note to another (clicking a link to a note that doesn't exist yet creates it). Notes save automatically **in this browser only**, so use **Back up** now and then. **Restore** loads a backup on another device.
+- **Import…** brings in notes you've already written:
+  - Word (.docx), Markdown, plain text and HTML files.
+  - A whole folder, such as an Obsidian vault. Tags and `[[links]]` are kept.
+  - A Notion export (.zip).
+  - Google Docs: use File → Download → .docx, or copy and paste.
+  - Text pasted from anywhere.
+  - Long documents are split into one note per heading, and categories are guessed from folder names and headings. You can check and change everything before it's saved. PDFs aren't supported, so export them to Word or text first.
 - **Look up (no AI, no key):** search the official 5e SRD (2014 and 2024 rules) for monsters, spells, items and rules, and get a formatted stat card. Data comes from [Open5e](https://open5e.com).
 - **Ask AI:** a Gemini assistant that searches your notes and the SRD to answer questions ("stat block for a bandit captain", "how does grappling work?", "what do my notes say about the Black Lantern?"). It can also write notes when you ask, and each change it makes has an Undo button.
   - Get a free API key at <https://aistudio.google.com/apikey> and paste it under ⚙. It's stored in this browser only and sent directly to Google.
   - When you ask something, the notes the assistant reads are sent to Google. On the free tier, Google may use them to improve its products.
-  - Only the SRD is official here. Monsters and spells that exist only in published books aren't in it, and the assistant will say so instead of making up numbers.
+- **Xanathar's, Tasha's and other books:** these are copyrighted and not part of the free SRD, so the site can't include them, and the assistant won't make up their contents. Lookups include a **Search D&D Beyond** link that opens your purchased copy there.
+
+## Live audio (Pocket Bard and other apps)
+
+**Live audio** on the Soundboard tab streams sound from another app to every player, mixed with the soundboard. Late joiners hear it too.
+
+- **Share a tab, window or screen…** (Chrome or Edge on a computer). Pick the tab or app and switch on *Share tab audio*. On Windows, sharing your entire screen with *Share system audio* sends everything you hear.
+- **Use input** sends an audio input instead, such as a phone running Pocket Bard plugged into your computer's line-in or an audio interface.
+- Pocket Bard says its music is fine to use in streams. Check the terms of any other app before sharing its audio.
+
+## Spotify
+
+Spotify's terms only allow personal use and don't allow rebroadcasting, so DM Table doesn't stream Spotify audio. Use **Spotify for players** instead: paste a playlist, album or track link and it appears on every player's screen to play on their own account. It won't be perfectly in sync. You can still play Spotify on your own speakers for an in-person game.
 
 ## Adding sounds: two ways
 
