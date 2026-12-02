@@ -17,6 +17,7 @@
         <div class="muted small">Table code</div>
         <div class="code" id="code">····</div>
       </div>
+      <label class="camp-pick"><span class="muted small">Playing</span><select id="campSel" aria-label="Campaign or one-shot"></select></label>
       <button id="copyLink">Copy join link</button>
       <span class="pill"><span class="dot" id="conn"></span><span id="pcount">Starting…</span></span>
     </div>
@@ -73,6 +74,36 @@
     </section>
 
     <div class="col">
+      <section class="panel" id="livePanel">
+        <h2>Live audio <span class="pill" id="liveBadge" hidden><span class="dot live"></span>Live</span></h2>
+        <p class="muted small" style="margin:6px 0 0">Stream sound from Pocket Bard or another app to every player, mixed with the soundboard.</p>
+        <div class="stack" id="liveIdle">
+          <button id="liveTab">Share a tab, window or screen…</button>
+          <div class="hstack"><select id="liveDev" aria-label="Audio input" style="flex:1"><option value="">Default audio input</option></select><button id="liveMic">Use input</button></div>
+          <details class="small muted"><summary>How do I share Pocket Bard?</summary>
+            <p><b>Pocket Bard in a browser tab or as a desktop app:</b> click “Share a tab, window or screen”. Pick its tab and switch on <i>Share tab audio</i>. On Windows you can share your entire screen with <i>Share system audio</i> to send everything you hear. Use Chrome or Edge.</p>
+            <p><b>Pocket Bard on your phone:</b> connect the phone’s headphone output to your computer’s line-in (or use an audio interface), then pick that input above and click “Use input”.</p>
+            <p>Turn “Hear it here” off, or mute the app on your own device, if you hear it twice.</p>
+          </details>
+        </div>
+        <div class="stack" id="liveOn" hidden>
+          <div class="hstack"><span id="liveLabel" style="flex:1"></span><button class="danger small" id="liveStop">Stop sharing</button></div>
+          <div class="meter"><i id="liveMeter"></i></div>
+          <label class="row small muted">Players hear it at <input type="range" id="liveVol" min="0" max="1" step="0.01"></label>
+        </div>
+        <div class="err" id="liveErr" role="alert"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Spotify for players</h2>
+        <p class="muted small" style="margin:6px 0 0">Spotify’s rules don’t allow rebroadcasting its music, so each player plays this on their own account. It won’t be perfectly in sync.</p>
+        <form class="hstack" id="spotForm" style="margin-top:10px">
+          <input id="spotUrl" type="text" placeholder="Paste a Spotify playlist, album or track link" style="flex:1" aria-label="Spotify link">
+          <button type="submit">Send</button>
+        </form>
+        <div class="hstack" id="spotNow" hidden style="margin-top:8px"><span class="muted small" style="flex:1">Players see: <span id="spotLabel"></span></span><button class="small" id="spotClear">Remove</button></div>
+      </section>
+
       <section class="panel">
         <h2>Scenes</h2>
         <p class="muted small" style="margin:6px 0 0">Save the current music and ambience mix, then bring it back with one click.</p>
@@ -122,7 +153,8 @@
         <select id="ncat" aria-label="Filter by category" style="margin-top:8px"><option value="">All categories</option></select>
         <div class="note-list" id="noteList"></div>
         <div class="hstack" style="margin-top:10px">
-          <button class="small" id="exportNotes" title="Download a backup of all notes">Back up</button>
+          <button class="small" id="importBtn" title="Bring in notes from Word, Google Docs, Obsidian, Notion or text files">Import…</button>
+          <button class="small" id="exportNotes" title="Download a backup of this campaign’s notes">Back up</button>
           <label class="btn small" style="display:inline-flex;align-items:center">Restore<input type="file" id="importNotes" accept=".json,application/json" hidden></label>
         </div>
         <div class="muted small" style="margin-top:6px">Notes are saved in this browser only. Back up now and then.</div>
@@ -133,7 +165,7 @@
           <div>
             <p style="font-size:18px;margin:0 0 8px">Nothing open yet.</p>
             <p class="muted" style="margin:0 0 14px">Write down NPCs, places, factions, plot threads and session recaps. Link notes together with <code>[[Note name]]</code>.</p>
-            <button class="primary" id="newNote2">Start a note</button>
+            <div class="hstack" style="justify-content:center"><button class="primary" id="newNote2">Start a note</button><button id="importBtn2">Import existing notes</button></div>
           </div>
         </div>
         <div class="editor" id="editor" hidden>
@@ -188,6 +220,52 @@
           <button class="ghost small" id="aiClear">Clear chat</button>
         </div>
       </section>
+    </div>
+  </div>
+</div>
+
+<div class="gate dlg" id="campDlg" hidden role="dialog" aria-modal="true" aria-labelledby="campH">
+  <div class="panel wide">
+    <h1 id="campH">Campaigns &amp; one-shots</h1>
+    <p class="muted small" style="margin:0">Each one has its own notes, scenes and assistant chat. Your sounds are shared between them.</p>
+    <div id="campList" class="stack"></div>
+    <form id="campAdd" class="hstack">
+      <input id="campName" type="text" placeholder="Name, e.g. The Sunless Citadel" maxlength="60" style="flex:1" aria-label="New name">
+      <select id="campKind" style="width:auto" aria-label="Type"><option value="campaign">Campaign</option><option value="oneshot">One-shot</option></select>
+      <button class="primary" type="submit">Add</button>
+    </form>
+    <button id="campClose">Done</button>
+  </div>
+</div>
+
+<div class="gate dlg" id="impDlg" hidden role="dialog" aria-modal="true" aria-labelledby="impH">
+  <div class="panel wide">
+    <h1 id="impH">Import notes into <span id="impTarget"></span></h1>
+    <div class="drop" id="impDrop">
+      <p style="margin:0 0 10px">Drop files here, or</p>
+      <div class="hstack" style="justify-content:center">
+        <label class="btn">Choose files<input type="file" id="impFiles" multiple accept=".md,.markdown,.txt,.html,.htm,.docx,.zip,.json" hidden></label>
+        <label class="btn">Choose a folder<input type="file" id="impFolder" webkitdirectory multiple hidden></label>
+      </div>
+      <p class="muted small" style="margin:10px 0 0">Word (.docx), Markdown and Obsidian vaults, Notion exports (.zip), Google Docs (download as .docx or .html), plain text, or a DM Table backup.</p>
+    </div>
+    <details><summary class="small">Or paste text</summary>
+      <textarea id="impPaste" placeholder="Paste from Google Docs, Word, OneNote or anywhere. Headings are kept." style="margin-top:8px;min-height:120px"></textarea>
+      <button class="small" id="impPasteBtn" style="margin-top:6px">Add pasted text</button>
+    </details>
+    <div class="muted small" id="impStatus" aria-live="polite"></div>
+    <div id="impPreview" hidden class="stack" style="margin-top:0">
+      <div class="hstack">
+        <b id="impCount"></b>
+        <label class="small muted">Split into separate notes at <select id="impSplit" style="width:auto">
+          <option value="auto" selected>Headings (automatic)</option><option value="1"># headings</option><option value="2">## headings</option><option value="3">### headings</option><option value="none">Don’t split: one note per file</option></select></label>
+        <label class="small muted">Set all to <select id="impAllCat" style="width:auto"><option value="">…</option><option>NPCs</option><option>Locations</option><option>Factions</option><option>Quests</option><option>Lore</option><option>Items</option><option>Sessions</option><option>Other</option></select></label>
+      </div>
+      <div class="imp-table"><table><thead><tr><th></th><th>Title</th><th>Category</th><th>Starts with</th></tr></thead><tbody id="impRows"></tbody></table></div>
+    </div>
+    <div class="hstack" style="justify-content:flex-end">
+      <button id="impClose">Cancel</button>
+      <button class="primary" id="impGo" disabled>Import</button>
     </div>
   </div>
 </div>
