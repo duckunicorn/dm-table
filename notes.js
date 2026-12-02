@@ -40,8 +40,11 @@
     del(id) { return this.req('readwrite', s => s.delete(id)); },
   };
 
-  let notes = [];
+  let all = [];            // every note, all campaigns
+  let notes = [];          // notes in the current campaign
   let cur = null;          // id of the open note
+  const camp = () => TT.campaigns.current();
+  const scope = () => { const id = camp().id; notes = all.filter(n => n.campaign === id); };
   let mode = store.get('tt.noteMode', 'edit');
   let q = '', catFilter = '';
   const byTitle = t => notes.find(n => n.title.trim().toLowerCase() === String(t || '').trim().toLowerCase());
@@ -49,7 +52,9 @@
 
   async function saveNote(n) {
     n.updated = Date.now();
-    if (!notes.includes(n)) notes.push(n);
+    if (!n.campaign) n.campaign = camp().id;
+    if (!all.includes(n)) all.push(n);
+    if (n.campaign === camp().id && !notes.includes(n)) notes.push(n);
     try { await DB.put(n); } catch { toast('Could not save. Is this a private window?'); }
   }
 
@@ -132,7 +137,7 @@
     $('#savedLbl').textContent = 'Saved ' + new Date(n.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
-  function open(id) { cur = id; store.set('tt.curNote', id); renderList(); renderEditor(); }
+  function open(id) { cur = id; store.set('tt.curNote.' + camp().id, id); renderList(); renderEditor(); }
   async function create(title = '', cat) {
     const n = { id: uid(), title, cat: cat || catFilter || 'NPCs', tags: [], body: '', created: Date.now(), updated: Date.now() };
     await saveNote(n);
@@ -172,7 +177,7 @@
     }
     delArmed = null; $('#delNote').textContent = 'Delete';
     await DB.del(n.id).catch(() => {});
-    notes = notes.filter(x => x.id !== n.id);
+    notes = notes.filter(x => x.id !== n.id); all = all.filter(x => x.id !== n.id);
     cur = null; renderList(); renderEditor();
     toast('Deleted “' + (n.title || 'Untitled') + '”');
   });
@@ -190,10 +195,11 @@
 
   // backup + restore
   $('#exportNotes').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ app: 'dm-table', version: 1, exported: new Date().toISOString(), notes }, null, 2)], { type: 'application/json' });
+    const c = camp();
+    const blob = new Blob([JSON.stringify({ app: 'dm-table', version: 2, exported: new Date().toISOString(), campaign: { name: c.name, kind: c.kind }, notes }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'dm-table-notes-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.download = 'dm-table-' + (c.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'notes') + '-' + new Date().toISOString().slice(0, 10) + '.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
@@ -208,14 +214,16 @@
       for (const raw of list) {
         if (!raw || typeof raw !== 'object') continue;
         const n = { id: String(raw.id || uid()), title: String(raw.title || 'Untitled').slice(0, 120), cat: CATS.includes(raw.cat) ? raw.cat : 'Other',
-          tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [], body: String(raw.body || ''), created: Number(raw.created) || Date.now(), updated: Number(raw.updated) || Date.now() };
-        const ex = notes.find(x => x.id === n.id);
-        if (ex && ex.updated >= n.updated) continue;
-        if (ex) { Object.assign(ex, n); updated++; } else { notes.push(n); added++; }
-        await DB.put(ex || n);
+          tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [], body: String(raw.body || ''), created: Number(raw.created) || Date.now(), updated: Number(raw.updated) || Date.now(), campaign: camp().id };
+        const ex = all.find(x => x.id === n.id);
+        if (ex && ex.campaign === n.campaign && ex.updated >= n.updated) continue;
+        if (ex && ex.campaign !== n.campaign) n.id = uid(); // same note restored into another campaign: keep both
+        else if (ex) { Object.assign(ex, n); updated++; await DB.put(ex); continue; }
+        all.push(n); notes.push(n); added++;
+        await DB.put(n);
       }
       renderList(); renderEditor();
-      toast(`Restored: ${added} new, ${updated} updated`);
+      toast(`Restored into “${camp().name}”: ${added} new, ${updated} updated`);
     } catch { toast('That file isn’t a DM Table notes backup.'); }
   });
 
@@ -484,7 +492,7 @@
       const snap = undoSnaps.get(undo.dataset.undo);
       if (!snap) return;
       if (snap.before) { const n = notes.find(x => x.id === snap.before.id); Object.assign(n, snap.before); await DB.put(n); }
-      else { notes = notes.filter(x => x.id !== snap.id); await DB.del(snap.id).catch(() => {}); if (cur === snap.id) cur = null; }
+      else { notes = notes.filter(x => x.id !== snap.id); all = all.filter(x => x.id !== snap.id); await DB.del(snap.id).catch(() => {}); if (cur === snap.id) cur = null; }
       undoSnaps.delete(undo.dataset.undo);
       undo.replaceWith(document.createTextNode(' (undone)'));
       renderList(); renderEditor();
@@ -582,12 +590,16 @@
   function systemPrompt() {
     const n = curNote();
     const index = notes.slice().sort((a, b) => b.updated - a.updated).slice(0, 300).map(x => `- ${x.title} [${x.cat}]`).join('\n');
+    const c = camp();
     return `You are the Dungeon Master's assistant inside DM Table, used while prepping and running D&D 5th edition games. Only the DM sees this chat, so spoilers are fine. Be concise and table-ready.
+
+The DM is working on the ${c.kind === 'oneshot' ? 'one-shot' : 'campaign'} "${c.name}". The notes tools only see this ${c.kind === 'oneshot' ? 'one-shot' : 'campaign'}'s notes.
 
 Rules, monsters, spells, items and conditions:
 - Look them up with search_srd, then get_srd_entry. Base official numbers and wording only on what the tools return. Never invent official stats.
 - ${srdOnly() ? 'Searches cover only the official SRD (2014 SRD 5.1 and 2024 SRD 5.2). Many monsters, spells and subclasses from published books are not in the SRD. If something isn\'t found, say so plainly and, if helpful, offer a homebrew version clearly labelled as homebrew.' : 'Searches include third-party Open5e books as well as the official SRD. Always say which book an entry comes from.'}
 - When the 2014 and 2024 versions differ, say which one you're quoting.
+- Content from non-SRD books such as Xanathar's Guide to Everything, Tasha's Cauldron of Everything, Volo's, Mordenkainen's or Monsters of the Multiverse isn't available to you. Don't reproduce it from memory. Say it's in that book and suggest the DM open it on D&D Beyond (or their copy), unless their own notes contain it.
 - The DM already sees a formatted card for every get_srd_entry result, so don't repeat the whole stat block. Give the key points, tactics, or the direct answer.
 
 The DM's campaign:
@@ -676,12 +688,15 @@ ${index || '(none yet)'}`;
     try {
       const r = await searchSrd(text, '');
       t.remove();
-      if (!r.length) { addMsg('bot', `<p>Nothing found for “${esc(text)}”${srdOnly() ? ' in the official SRD. Many book-only monsters and spells aren’t in it. Turn off “Official SRD only” in ⚙ to include third-party books.' : '.'}</p>`, true); return; }
+      if (!r.length) { addMsg('bot', `<p>Nothing found for “${esc(text)}”${srdOnly() ? ' in the free SRD. Content from books like Xanathar’s or Tasha’s isn’t in it.' : '.'}</p>${ddbLink(text)}`, true); return; }
       const exact = r.filter(x => x.name.toLowerCase() === text.toLowerCase());
       if (exact.length === 1 || r.length === 1) { await showEntry((exact[0] || r[0]).ref); return; }
-      addMsg('bot', `<p>Pick one:</p>` + r.map(x => `<p><button type="button" class="small" data-look="${esc(x.ref)}">${esc(x.name)}</button> <span class="muted small">${esc([x.type, x.detail, x.source].filter(Boolean).join(' · '))}</span></p>`).join(''), true);
+      addMsg('bot', `<p>Pick one:</p>` + r.map(x => `<p><button type="button" class="small" data-look="${esc(x.ref)}">${esc(x.name)}</button> <span class="muted small">${esc([x.type, x.detail, x.source].filter(Boolean).join(' · '))}</span></p>`).join('') + ddbLink(text), true);
     } catch (e) { t.remove(); addMsg('err', 'Lookup failed: ' + e.message); }
   }
+
+  // Books you own on D&D Beyond (Xanathar's, Tasha's…) open there in a new tab.
+  const ddbLink = q => `<p class="small"><a href="https://www.dndbeyond.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search D&amp;D Beyond for “${esc(q)}” ↗</a> <span class="muted">for books you own there</span></p>`;
 
   function submit() {
     if (busy) { busy.abort(); return; }
@@ -701,13 +716,375 @@ ${index || '(none yet)'}`;
     $('#aiIn').focus();
   });
 
+  // ---------- campaigns & one-shots ----------
+  function renderCampaigns() {
+    const l = TT.campaigns.list(), c = camp();
+    const opt = x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`;
+    const camps = l.filter(x => x.kind !== 'oneshot'), shots = l.filter(x => x.kind === 'oneshot');
+    $('#campSel').innerHTML = (camps.length ? `<optgroup label="Campaigns">${camps.map(opt).join('')}</optgroup>` : '')
+      + (shots.length ? `<optgroup label="One-shots">${shots.map(opt).join('')}</optgroup>` : '')
+      + `<option value="__manage">＋ New or manage…</option>`;
+    $('#campSel').value = c.id;
+    $('#impTarget').textContent = c.name;
+    if (!$('#campDlg').hidden) renderCampDlg();
+  }
+  $('#campSel').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === '__manage') { e.target.value = camp().id; openDlg('campDlg'); renderCampDlg(); $('#campName').focus(); }
+    else TT.campaigns.set(v);
+  });
+  window.addEventListener('campaignchange', () => {
+    scope();
+    const last = store.get('tt.curNote.' + camp().id, null);
+    cur = last && notes.some(n => n.id === last) ? last : null;
+    q = ''; $('#nq').value = ''; catFilter = ''; $('#ncat').value = '';
+    if (busy) busy.abort();
+    history = []; chat.innerHTML = '';
+    renderCampaigns(); renderList(); renderEditor(); renderChips();
+  });
+
+  function openDlg(id) { $('#' + id).hidden = false; document.body.classList.add('dlg-open'); }
+  function closeDlg(id) { $('#' + id).hidden = true; if (!document.querySelector('.gate.dlg:not([hidden])')) document.body.classList.remove('dlg-open'); }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const d = document.querySelector('.gate.dlg:not([hidden])'); if (d) { e.stopImmediatePropagation(); closeDlg(d.id); } } }, true);
+
+  let campDelArmed = null;
+  function renderCampDlg() {
+    const l = TT.campaigns.list(), curId = camp().id;
+    $('#campList').innerHTML = l.map(c => {
+      const n = all.filter(x => x.campaign === c.id).length;
+      return `<div class="camp-row${c.id === curId ? ' on' : ''}">
+        <input type="text" value="${esc(c.name)}" data-campname="${esc(c.id)}" aria-label="Name" maxlength="60">
+        <select data-campkind="${esc(c.id)}" aria-label="Type"><option value="campaign"${c.kind !== 'oneshot' ? ' selected' : ''}>Campaign</option><option value="oneshot"${c.kind === 'oneshot' ? ' selected' : ''}>One-shot</option></select>
+        <span class="muted small">${n} note${n === 1 ? '' : 's'}</span>
+        ${c.id === curId ? '<span class="pill">Open</span>' : `<button type="button" class="small" data-campopen="${esc(c.id)}">Open</button>`}
+        <button type="button" class="small danger" data-campdel="${esc(c.id)}"${l.length < 2 ? ' disabled title="You need at least one"' : ''}>${campDelArmed === c.id ? `Delete ${n} note${n === 1 ? '' : 's'} too?` : 'Delete'}</button>
+      </div>`;
+    }).join('');
+  }
+  $('#campList').addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.campname) { TT.campaigns.update(t.dataset.campname, { name: t.value.trim().slice(0, 60) || 'Untitled' }); }
+    if (t.dataset.campkind) { TT.campaigns.update(t.dataset.campkind, { kind: t.value }); }
+  });
+  $('#campList').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.campopen) { TT.campaigns.set(b.dataset.campopen); closeDlg('campDlg'); return; }
+    const id = b.dataset.campdel; if (!id) return;
+    if (campDelArmed !== id) { campDelArmed = id; renderCampDlg(); setTimeout(() => { if (campDelArmed === id) { campDelArmed = null; if (!$('#campDlg').hidden) renderCampDlg(); } }, 4000); return; }
+    campDelArmed = null;
+    const gone = all.filter(n => n.campaign === id);
+    for (const n of gone) await DB.del(n.id).catch(() => {});
+    all = all.filter(n => n.campaign !== id);
+    const name = TT.campaigns.list().find(c => c.id === id)?.name;
+    const wasCurrent = camp().id === id;
+    TT.campaigns.remove(id);
+    if (!wasCurrent) { scope(); renderCampaigns(); }
+    renderCampDlg();
+    toast(`Deleted “${name}” and ${gone.length} note${gone.length === 1 ? '' : 's'}`);
+  });
+  $('#campAdd').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#campName').value.trim(); if (!name) { $('#campName').focus(); return; }
+    const c = TT.campaigns.add(name, $('#campKind').value);
+    $('#campName').value = '';
+    TT.campaigns.set(c.id);
+    closeDlg('campDlg');
+    toast(`Created “${c.name}”`);
+  });
+  $('#campClose').addEventListener('click', () => closeDlg('campDlg'));
+
+  // ---------- import existing notes ----------
+  const LIBS = {
+    mammoth: ['https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js', 'sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y'],
+    JSZip: ['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG'],
+  };
+  const lib = name => window[name] ? Promise.resolve(window[name]) : new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = LIBS[name][0]; sc.integrity = LIBS[name][1]; sc.crossOrigin = 'anonymous';
+    sc.onload = () => res(window[name]); sc.onerror = () => rej(new Error('couldn’t load the ' + name + ' reader'));
+    document.head.appendChild(sc);
+  });
+
+  // HTML (Google Docs, Word via mammoth, saved web pages) → Markdown
+  function htmlToMd(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const out = [];
+    const styleOf = el => (el.getAttribute && el.getAttribute('style')) || '';
+    function inl(node) {
+      let s = '';
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) { s += c.nodeValue.replace(/\s+/g, ' '); continue; }
+        if (c.nodeType !== 1) continue;
+        const t = c.tagName, st = styleOf(c);
+        if (t === 'BR') { s += '\n'; continue; }
+        if (['SCRIPT', 'STYLE', 'IMG', 'SVG'].includes(t)) continue;
+        if (t === 'UL' || t === 'OL') continue;
+        const inner = inl(c);
+        const wrap = (m) => { const tr = inner.trim(); return tr ? (inner.match(/^\s*/)[0] + m + tr + m + inner.match(/\s*$/)[0]) : inner; };
+        if (t === 'STRONG' || t === 'B' || /font-weight:\s*(bold|[6-9]00)/.test(st)) s += wrap('**');
+        else if (t === 'EM' || t === 'I' || /font-style:\s*italic/.test(st)) s += wrap('*');
+        else if (t === 'CODE') s += wrap('`');
+        else if (t === 'A') { const h = c.getAttribute('href') || ''; s += /^https:\/\//.test(h) && inner.trim() ? `[${inner.trim()}](${h})` : inner; }
+        else s += inner;
+      }
+      return s;
+    }
+    function list(el, depth) {
+      let i = 0;
+      for (const li of el.children) {
+        if (li.tagName !== 'LI') continue;
+        const txt = inl(li).replace(/\s+/g, ' ').trim();
+        if (txt) out.push('  '.repeat(depth) + (el.tagName === 'OL' ? `${++i}. ` : '- ') + txt);
+        for (const sub of li.querySelectorAll(':scope > ul, :scope > ol')) list(sub, depth + 1);
+      }
+    }
+    function block(node) {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) { const t = c.nodeValue.replace(/\s+/g, ' ').trim(); if (t) out.push(t); continue; }
+        if (c.nodeType !== 1) continue;
+        const t = c.tagName;
+        if (['SCRIPT', 'STYLE', 'HEAD', 'TITLE', 'META', 'NAV', 'IMG', 'SVG'].includes(t)) continue;
+        if (/^H[1-6]$/.test(t)) { const x = inl(c).replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(); if (x) out.push('#'.repeat(+t[1]) + ' ' + x); }
+        else if (t === 'P') { const x = inl(c).replace(/[ \t]+/g, ' ').trim(); if (x) out.push(c.classList.contains('title') ? '# ' + x.replace(/\*\*/g, '') : x); }
+        else if (t === 'UL' || t === 'OL') { list(c, 0); }
+        else if (t === 'TABLE') {
+          const rows = [...c.querySelectorAll('tr')].map(r => [...r.children].map(td => inl(td).replace(/\s+/g, ' ').replace(/\|/g, '/').trim()));
+          if (rows.length) { const w = Math.max(...rows.map(r => r.length)); const pad = r => r.concat(Array(w - r.length).fill('')); out.push(['| ' + pad(rows[0]).join(' | ') + ' |', '|' + ' --- |'.repeat(w), ...rows.slice(1).map(r => '| ' + pad(r).join(' | ') + ' |')].join('\n')); }
+        }
+        else if (t === 'BLOCKQUOTE') { const x = inl(c).trim(); if (x) out.push(x.split('\n').map(l => '> ' + l.trim()).join('\n')); }
+        else if (t === 'PRE') out.push(c.textContent.trim());
+        else if (t === 'HR') continue;
+        else block(c);
+      }
+    }
+    block(doc.body || doc);
+    return out.join('\n\n').replace(/\n{3,}/g, '\n\n');
+  }
+
+  function cleanMd(raw) {
+    let t = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    let tags = [];
+    const fm = t.match(/^---\n([\s\S]*?)\n---\n?/);
+    if (fm) {
+      const y = fm[1];
+      const a = y.match(/^tags:\s*\[(.*)\]\s*$/m), b = y.match(/^tags:\s*\n((?:[ \t]*-[ \t]*.+\n?)+)/m), c = y.match(/^tags:\s*([^\[\n].*)$/m);
+      if (a) tags = a[1].split(','); else if (b) tags = b[1].split('\n').map(x => x.replace(/^\s*-\s*/, '')); else if (c) tags = c[1].split(/[,\s]+/);
+      tags = tags.map(x => x.trim().replace(/^["'#]|["']$/g, '')).filter(Boolean);
+      t = t.slice(fm[0].length);
+    }
+    t = t.replace(/!\[\[[^\]]*\]\]/g, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '');                            // embeds / images
+    t = t.replace(/\[\[([^\]|#]+?)(#[^\]|]*)?(\|[^\]]*)?\]\]/g, (m, a) => '[[' + a.split('/').pop().replace(/\.md$/i, '').trim() + ']]'); // Obsidian links
+    t = t.replace(/\[([^\]]+)\]\((?!https?:)[^)\s]*\.md\)/gi, (m, a) => '[[' + a.replace(/\s[0-9a-f]{32}$/i, '') + ']]'); // Notion page links
+    return { text: t.trim(), tags };
+  }
+  const baseName = p => p.split('/').pop().replace(/\.[^.]+$/, '').replace(/\s[0-9a-f]{32}$/i, '').replace(/[_]+/g, ' ').trim();
+
+  const CAT_RULES = [
+    ['Sessions', /\b(sessions?|recaps?|session logs?|journal|play ?log)\b/i],
+    ['NPCs', /\b(npcs?|characters?|people|persons|villains?|allies|cast|personalities)\b/i],
+    ['Locations', /\b(locations?|places?|cities|city|towns?|villages?|regions?|maps?|geography|dungeons?|settlements?|kingdoms?|realms?|planes?)\b/i],
+    ['Factions', /\b(factions?|guilds?|organi[sz]ations?|orders?|cults?|noble houses?|clans?|tribes?)\b/i],
+    ['Quests', /\b(quests?|plots?|hooks?|missions?|story ?arcs?|adventures?|threads?)\b/i],
+    ['Items', /\b(items?|loot|treasure|artifacts?|equipment|weapons?|relics?)\b/i],
+    ['Lore', /\b(lore|history|religions?|gods?|deities|pantheons?|myths?|legends?|cosmology|timelines?|calendars?|world ?building|setting)\b/i],
+  ];
+  function guessCat(folders, hint, title, body) {
+    for (const src of [folders.join(' / '), hint || '', title || '']) for (const [cat, re] of CAT_RULES) if (src && re.test(src)) return cat;
+    const head = String(body || '').slice(0, 400);
+    if (/\b(race|species|class|alignment|occupation|age)\s*[:\-]/i.test(head)) return 'NPCs';
+    if (/\b(population|ruler|government|climate|terrain)\s*[:\-]/i.test(head)) return 'Locations';
+    return 'Other';
+  }
+
+  function splitDoc(d, mode) {
+    const lines = d.text.split('\n');
+    const heads = [];
+    lines.forEach((l, i) => { const m = l.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/); if (m) heads.push({ i, lvl: m[1].length, title: m[2].replace(/\*\*|__/g, '').trim() }); });
+    const own = (h, k) => { // text directly under heading h, before any deeper heading
+      const next = heads.find((x, j) => j > k);
+      return lines.slice(h.i + 1, next ? next.i : lines.length).join('\n').trim();
+    };
+    let lvl = mode === 'none' || mode === 'auto' ? 0 : +mode;
+    if (mode === 'auto' && heads.length) {
+      const top = Math.min(...heads.map(h => h.lvl));
+      if (heads.filter(h => h.lvl === top).length >= 2) lvl = top;
+      else if (heads.filter(h => h.lvl === top + 1).length >= 2) lvl = top + 1;
+      // "## Factions" holding "### Black Lantern", "### Tidewardens"… → one note per ###, with ## as the category hint
+      while (lvl && lvl < 6) {
+        const at = heads.map((h, k) => [h, k]).filter(([h]) => h.lvl === lvl);
+        const containers = at.filter(([h, k]) => {
+          const kids = heads.slice(k + 1).findIndex(x => x.lvl <= lvl);
+          const sub = heads.slice(k + 1, kids < 0 ? undefined : k + 1 + kids).filter(x => x.lvl === lvl + 1);
+          return sub.length >= 1 && own(h, k).length < 200;
+        });
+        if (at.length && containers.length === at.length && heads.filter(h => h.lvl === lvl + 1).length >= 2) lvl++; else break;
+      }
+    }
+    const folders = d.path.split('/').slice(0, -1);
+    const firstLine = lines.findIndex(l => l.trim());
+    if (!lvl || !heads.some(h => h.lvl === lvl)) {
+      let title = d.name, body = d.text;
+      if (heads[0] && heads[0].i === firstLine) { title = heads[0].title; body = lines.filter((_, i) => i !== heads[0].i).join('\n').trim(); }
+      return [{ title, body, tags: d.tags, cat: guessCat(folders, '', title, body) }];
+    }
+    const out = [];
+    const cuts = heads.filter(h => h.lvl <= lvl);
+    const pre = lines.slice(0, cuts[0].i).join('\n').trim();
+    if (pre) out.push({ title: d.name, body: pre, tags: d.tags, cat: guessCat(folders.concat(d.name), '', d.name, pre) });
+    const hints = [];
+    for (let k = 0; k < cuts.length; k++) {
+      const h = cuts[k];
+      const end = k + 1 < cuts.length ? cuts[k + 1].i : lines.length;
+      const body = lines.slice(h.i + 1, end).join('\n').trim();
+      if (h.lvl < lvl) {
+        hints.length = h.lvl - 1; hints[h.lvl - 1] = h.title;
+        // an intro paragraph under a higher heading becomes its own note
+        if (body) out.push({ title: h.title, body, tags: d.tags, cat: guessCat(folders.concat(d.name), hints.slice(0, -1).filter(Boolean).join(' '), h.title, body) });
+        continue;
+      }
+      const hint = hints.filter(Boolean).join(' / ');
+      out.push({ title: h.title, body, tags: d.tags, cat: guessCat(folders, hint || d.name, h.title, body) });
+    }
+    return out;
+  }
+
+  const TEXT_EXT = /\.(md|markdown|txt|text)$/i, HTML_EXT = /\.html?$/i, DOCX_EXT = /\.docx$/i, ZIP_EXT = /\.zip$/i, JSON_EXT = /\.json$/i;
+  async function readDocs(fileList) {
+    const docs = [], skipped = [];
+    const add = (path, text) => { const c = cleanMd(text); if (c.text) docs.push({ path, name: baseName(path), text: c.text, tags: c.tags }); };
+    const docx = async (path, buf) => { const m = await lib('mammoth'); const r = await m.convertToHtml({ arrayBuffer: buf }); add(path, htmlToMd(r.value)); };
+    for (const f of fileList) {
+      const path = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+      if (/(^|\/)\.|__MACOSX/.test(path)) continue;
+      try {
+        if (TEXT_EXT.test(path)) add(path, await f.text());
+        else if (HTML_EXT.test(path)) add(path, htmlToMd(await f.text()));
+        else if (DOCX_EXT.test(path)) await docx(path, await f.arrayBuffer());
+        else if (JSON_EXT.test(path)) {
+          const data = JSON.parse(await f.text());
+          const list = Array.isArray(data) ? data : data && data.notes;
+          if (!Array.isArray(list)) throw new Error('not a DM Table backup');
+          for (const n of list) if (n && n.title) docs.push({ path, name: String(n.title), text: String(n.body || ''), tags: Array.isArray(n.tags) ? n.tags.map(String) : [], whole: true, cat: CATS.includes(n.cat) ? n.cat : null });
+        }
+        else if (ZIP_EXT.test(path)) {
+          const Z = await lib('JSZip');
+          const zip = await Z.loadAsync(f);
+          const entries = Object.values(zip.files).filter(e => !e.dir && !/(^|\/)\.|__MACOSX/.test(e.name));
+          for (const e of entries) {
+            if (TEXT_EXT.test(e.name)) add(e.name, await e.async('string'));
+            else if (HTML_EXT.test(e.name)) add(e.name, htmlToMd(await e.async('string')));
+            else if (DOCX_EXT.test(e.name)) await docx(e.name, await e.async('arraybuffer'));
+          }
+        }
+        else if (!/\.(png|jpe?g|gif|webp|svg|pdf|canvas|css|js)$/i.test(path)) skipped.push(path);
+      } catch (err) { skipped.push(path + ' (' + err.message + ')'); }
+    }
+    return { docs, skipped };
+  }
+
+  let impDocs = [], impItems = [];
+  function buildItems() {
+    const mode = $('#impSplit').value;
+    impItems = [];
+    for (const d of impDocs) {
+      const parts = d.whole ? [{ title: d.name, body: d.text, tags: d.tags, cat: d.cat || guessCat([], '', d.name, d.text) }] : splitDoc(d, mode);
+      for (const p of parts) impItems.push({ ...p, on: !!p.body.trim() || parts.length === 1, from: d.path });
+    }
+    // make titles unique within the batch
+    const seen = new Map();
+    for (const it of impItems) {
+      const k = it.title.toLowerCase();
+      if (seen.has(k)) it.title = `${it.title} (${baseName(it.from)})`;
+      seen.set(it.title.toLowerCase(), 1);
+      it.title = it.title.slice(0, 120);
+    }
+    renderImp();
+  }
+  function renderImp() {
+    const n = impItems.filter(i => i.on).length;
+    $('#impPreview').hidden = !impItems.length;
+    $('#impCount').textContent = impItems.length ? `${impItems.length} note${impItems.length === 1 ? '' : 's'} found` : '';
+    $('#impGo').disabled = !n;
+    $('#impGo').textContent = `Import ${n} note${n === 1 ? '' : 's'}`;
+    $('#impRows').innerHTML = impItems.map((it, i) => {
+      const dup = byTitle(it.title);
+      return `<tr><td><input type="checkbox" data-imp-on="${i}"${it.on ? ' checked' : ''} aria-label="Include"></td>
+        <td><input type="text" value="${esc(it.title)}" data-imp-title="${i}" aria-label="Title">${dup ? '<div class="muted small">Already exists. This will be added to the end of it.</div>' : ''}</td>
+        <td><select data-imp-cat="${i}" aria-label="Category">${CATS.map(c => `<option${c === it.cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
+        <td class="muted small">${esc(it.body.replace(/\s+/g, ' ').slice(0, 90))}${it.body.length > 90 ? '…' : ''}</td></tr>`;
+    }).join('');
+  }
+  $('#impRows').addEventListener('change', e => {
+    const t = e.target, d = t.dataset;
+    if (d.impOn) impItems[+d.impOn].on = t.checked;
+    if (d.impTitle) impItems[+d.impTitle].title = t.value.trim().slice(0, 120) || 'Untitled';
+    if (d.impCat) impItems[+d.impCat].cat = t.value;
+    renderImp();
+  });
+  $('#impAllCat').addEventListener('change', e => { if (!e.target.value) return; impItems.forEach(i => { if (i.on) i.cat = e.target.value; }); e.target.value = ''; renderImp(); });
+  $('#impSplit').addEventListener('change', () => { if (impDocs.length) buildItems(); });
+
+  async function takeFiles(files) {
+    files = [...(files || [])];
+    if (!files.length) return;
+    $('#impStatus').textContent = `Reading ${files.length} file${files.length === 1 ? '' : 's'}…`;
+    try {
+      const { docs, skipped } = await readDocs(files);
+      impDocs = impDocs.concat(docs);
+      $('#impStatus').textContent = (docs.length ? `Read ${docs.length} document${docs.length === 1 ? '' : 's'}.` : 'No notes found in those files.')
+        + (skipped.length ? ` Skipped ${skipped.length}: ${skipped.slice(0, 4).join(', ')}${skipped.length > 4 ? '…' : ''}. PDFs aren’t supported; export them to Word or text first.` : '');
+      buildItems();
+    } catch (err) { $('#impStatus').textContent = 'Couldn’t read those files: ' + err.message; }
+  }
+  const openImport = () => { impDocs = []; impItems = []; $('#impStatus').textContent = ''; $('#impPaste').value = ''; renderImp(); openDlg('impDlg'); };
+  $('#importBtn').addEventListener('click', openImport);
+  $('#importBtn2').addEventListener('click', openImport);
+  $('#impClose').addEventListener('click', () => closeDlg('impDlg'));
+  $('#impFiles').addEventListener('change', e => { takeFiles(e.target.files); e.target.value = ''; });
+  $('#impFolder').addEventListener('change', e => { takeFiles(e.target.files); e.target.value = ''; });
+  const impDrop = $('#impDrop');
+  ['dragenter', 'dragover'].forEach(t => impDrop.addEventListener(t, e => { e.preventDefault(); impDrop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => impDrop.addEventListener(t, e => { e.preventDefault(); impDrop.classList.remove('over'); }));
+  impDrop.addEventListener('drop', e => takeFiles(e.dataTransfer.files));
+  $('#impPasteBtn').addEventListener('click', () => {
+    const raw = $('#impPaste').value; if (!raw.trim()) return;
+    const looksHtml = /<\/?(p|h\d|div|li|br)\b/i.test(raw);
+    const c = cleanMd(looksHtml ? htmlToMd(raw) : raw);
+    impDocs.push({ path: 'Pasted notes', name: 'Pasted notes', text: c.text, tags: c.tags });
+    $('#impPaste').value = '';
+    $('#impStatus').textContent = 'Added pasted text.';
+    buildItems();
+  });
+  // Pasting from Google Docs or Word keeps headings when we read the HTML version of the clipboard.
+  $('#impPaste').addEventListener('paste', e => {
+    const html = e.clipboardData && e.clipboardData.getData('text/html');
+    if (html && /<h\d|<li|<b|<strong/i.test(html)) { e.preventDefault(); const t = e.target; const md = htmlToMd(html); t.setRangeText(md, t.selectionStart, t.selectionEnd, 'end'); }
+  });
+  $('#impGo').addEventListener('click', async () => {
+    const items = impItems.filter(i => i.on);
+    let made = 0, merged = 0, firstId = null;
+    for (const it of items) {
+      const ex = byTitle(it.title);
+      if (ex) { ex.body = (ex.body.trimEnd() + '\n\n' + it.body).trim(); ex.tags = [...new Set([...ex.tags, ...(it.tags || [])])]; await saveNote(ex); merged++; firstId = firstId || ex.id; }
+      else { const n = { id: uid(), title: it.title, cat: it.cat, tags: [...new Set(it.tags || [])], body: it.body, created: Date.now(), updated: Date.now(), campaign: camp().id }; await saveNote(n); made++; firstId = firstId || n.id; }
+    }
+    closeDlg('impDlg');
+    if (firstId) { mode = 'read'; open(firstId); } else renderList();
+    toast(`Imported into “${camp().name}”: ${made} new${merged ? `, ${merged} added to existing notes` : ''}`);
+  });
+
   // ---------- start ----------
   (async () => {
-    try { await DB.open(); notes = (await DB.all()).map(n => ({ tags: [], body: '', title: '', cat: 'Other', ...n })); }
-    catch { toast('Notes can’t be saved in this browser (private window?)'); }
-    const last = store.get('tt.curNote', null);
+    try {
+      await DB.open();
+      all = (await DB.all()).map(n => ({ tags: [], body: '', title: '', cat: 'Other', ...n }));
+      const first = TT.campaigns.list()[0].id;
+      for (const n of all) if (!n.campaign || !TT.campaigns.list().some(c => c.id === n.campaign)) { n.campaign = first; await DB.put(n); }
+    } catch { toast('Notes can’t be saved in this browser (private window?)'); }
+    scope();
+    const last = store.get('tt.curNote.' + camp().id, store.get('tt.curNote', null));
     if (last && notes.some(n => n.id === last)) cur = last;
-    renderList(); renderEditor();
+    renderList(); renderEditor(); renderCampaigns();
     setAiMode(aiMode);
     if (key()) loadModels(false);
   })();
