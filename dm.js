@@ -46,7 +46,12 @@
   // ---------- table state (kept on this device) ----------
   const freshState = () => ({ music: null, ambience: {}, master: 1, showNames: true, banner: null });
   let state = store.get('tt.state.' + code, null) || freshState();
-  let scenes = store.get('tt.scenes', []);
+  if (state.live) state.live.on = false; // a live share never survives a reload
+  // Scenes belong to a campaign. Move any older, shared scene list into the first campaign.
+  const scenesKey = () => 'tt.scenes.' + TT.campaigns.current().id;
+  { const legacy = store.get('tt.scenes', null); if (legacy) { const k = 'tt.scenes.' + TT.campaigns.list()[0].id; if (!store.get(k, null)) store.set(k, legacy); store.del('tt.scenes'); } }
+  let scenes = store.get(scenesKey(), []);
+  window.addEventListener('campaignchange', () => { scenes = store.get(scenesKey(), []); renderScenes(); });
   let fade = store.get('tt.fade', 2), sfxVol = store.get('tt.sfxVol', 1), q = '', sq = '';
   const durations = new Map();
 
@@ -105,9 +110,10 @@
       c.send({ t: 'state', state: playerView(state), fade: 1.5 });
       renderPlayers();
       pushLocal(pl, lib.sfx.filter(x => x.local).map(x => x.id));
+      if (liveStream) callPlayer(pl);
     });
     c.on('data', d => onData(c, d));
-    c.on('close', () => { conns.delete(c.peer); renderPlayers(); });
+    c.on('close', () => { const pl = conns.get(c.peer); try { pl?.call?.close(); } catch {} conns.delete(c.peer); renderPlayers(); });
     c.on('error', () => {});
   }
 
@@ -189,6 +195,8 @@
         return;
       }
       case 'master': s.master = clamp(c.vol); f = 0.2; break;
+      case 'live.vol': s.live = { ...(s.live || { on: false }), vol: clamp(c.vol, 0.9) }; f = 0.2; break;
+      case 'spotify': s.spotify = c.spotify || null; break;
       case 'showNames': s.showNames = !!c.on; break;
       case 'banner': {
         const t = String(c.text || '').trim().slice(0, 600);
@@ -199,9 +207,9 @@
         const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })) };
         const i = scenes.findIndex(x => x.name === name);
         if (i >= 0) scenes[i] = sc; else scenes.push(sc);
-        store.set('tt.scenes', scenes); renderScenes(); return;
+        store.set(scenesKey(), scenes); renderScenes(); return;
       }
-      case 'scene.delete': scenes = scenes.filter(x => x.name !== c.name); store.set('tt.scenes', scenes); renderScenes(); return;
+      case 'scene.delete': scenes = scenes.filter(x => x.name !== c.name); store.set(scenesKey(), scenes); renderScenes(); return;
       case 'scene.apply': {
         const sc = scenes.find(x => x.name === c.name); if (!sc) return;
         const it = sc.music && INDEX.get(sc.music.id);
@@ -368,11 +376,120 @@
     location.reload();
   });
 
+
+  // ---------- live audio (Pocket Bard, another tab, or an audio input) ----------
+  let liveStream = null, meterCtx = null, meterRaf = 0;
+  function callPlayer(pl) {
+    if (!liveStream || !peer || !peer.open) return;
+    try { pl.call?.close(); } catch {}
+    pl.call = peer.call(pl.c.peer, liveStream, { sdpTransform: TT.hifi, metadata: { live: true } });
+  }
+  async function startLive(kind) {
+    $('#liveErr').textContent = '';
+    if (!navigator.mediaDevices) { $('#liveErr').textContent = 'This browser can’t share audio. Use Chrome or Edge on a computer.'; return; }
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    let stream, label;
+    try {
+      if (kind === 'display') {
+        if (!navigator.mediaDevices.getDisplayMedia) throw new Error('This browser can’t share a tab’s audio. Use Chrome or Edge on a computer.');
+        const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { ...raw, suppressLocalAudioPlayback: false }, systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
+        const a = s.getAudioTracks();
+        s.getVideoTracks().forEach(t => t.stop());
+        if (!a.length) throw new Error('No sound was shared. Try again and switch on “Share tab audio” (or “Share system audio”) in the picker.');
+        stream = new MediaStream(a);
+        label = 'Sharing: ' + (a[0].label && !/^(System Audio|Tab audio)$/i.test(a[0].label) ? a[0].label : 'tab or screen audio');
+      } else {
+        const id = $('#liveDev').value;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { ...raw, channelCount: 2, ...(id ? { deviceId: { exact: id } } : {}) } });
+        label = 'Sharing: ' + (stream.getAudioTracks()[0].label || 'audio input');
+        listInputs();
+      }
+    } catch (e) {
+      if (e.name === 'NotAllowedError') $('#liveErr').textContent = 'Sharing was cancelled or blocked.';
+      else $('#liveErr').textContent = e.message || String(e);
+      return;
+    }
+    if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+    liveStream = stream;
+    stream.getAudioTracks().forEach(t => t.addEventListener('ended', stopLive));
+    for (const pl of conns.values()) callPlayer(pl);
+    state.live = { on: true, label, vol: state.live?.vol ?? 0.9 };
+    emitState(0.3);
+    renderLive(); startMeter();
+  }
+  function stopLive() {
+    if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+    liveStream = null;
+    for (const pl of conns.values()) { try { pl.call?.close(); } catch {} pl.call = null; }
+    if (state.live?.on) { state.live = { ...state.live, on: false }; emitState(0.3); }
+    cancelAnimationFrame(meterRaf);
+    renderLive();
+  }
+  function startMeter() {
+    try {
+      meterCtx = meterCtx || new (window.AudioContext || window.webkitAudioContext)();
+      meterCtx.resume();
+      const an = meterCtx.createAnalyser(); an.fftSize = 512;
+      meterCtx.createMediaStreamSource(liveStream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      const draw = () => {
+        if (!liveStream) return;
+        an.getFloatTimeDomainData(buf);
+        let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v));
+        $('#liveMeter').style.width = Math.min(100, peak * 140).toFixed(0) + '%';
+        meterRaf = requestAnimationFrame(draw);
+      };
+      draw();
+    } catch {}
+  }
+  function renderLive() {
+    const on = !!liveStream;
+    $('#liveIdle').hidden = on; $('#liveOn').hidden = !on; $('#liveBadge').hidden = !on;
+    $('#liveLabel').textContent = state.live?.label || '';
+    if (document.activeElement !== $('#liveVol')) $('#liveVol').value = state.live?.vol ?? 0.9;
+  }
+  async function listInputs() {
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default');
+      const keep = $('#liveDev').value;
+      $('#liveDev').innerHTML = '<option value="">Default audio input</option>' + devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Input ' + (i + 1))}</option>`).join('');
+      $('#liveDev').value = keep;
+    } catch {}
+  }
+  $('#liveTab').addEventListener('click', () => startLive('display'));
+  $('#liveMic').addEventListener('click', () => startLive('input'));
+  $('#liveStop').addEventListener('click', stopLive);
+  $('#liveDev').addEventListener('focus', listInputs, { once: true });
+  $('#liveVol').addEventListener('input', throttle(e => cmd({ type: 'live.vol', vol: Number(e.target.value) })));
+  renderLive();
+
+  // ---------- Spotify for players (each plays it on their own account) ----------
+  function parseSpotify(u) {
+    u = String(u || '').trim();
+    let m = u.match(/^spotify:(playlist|album|track|episode|show|artist):([A-Za-z0-9]+)$/);
+    if (!m) m = u.match(/^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(playlist|album|track|episode|show|artist)\/([A-Za-z0-9]+)/);
+    return m ? { type: m[1], id: m[2], url: `https://open.spotify.com/${m[1]}/${m[2]}` } : null;
+  }
+  function renderSpot() {
+    const sp = state.spotify;
+    $('#spotNow').hidden = !sp;
+    $('#spotLabel').textContent = sp ? `Spotify ${sp.type}` : '';
+    if (sp && document.activeElement !== $('#spotUrl')) $('#spotUrl').value = sp.url;
+  }
+  $('#spotForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const sp = parseSpotify($('#spotUrl').value);
+    if (!sp) { toast('That doesn’t look like a Spotify link. In Spotify use Share → Copy link.'); return; }
+    cmd({ type: 'spotify', spotify: sp }); renderSpot(); toast('Sent to players');
+  });
+  $('#spotClear').addEventListener('click', () => { cmd({ type: 'spotify', spotify: null }); $('#spotUrl').value = ''; renderSpot(); });
+  renderSpot();
+
   // keyboard: 1-0 fire effects, space pauses, Esc stops everything
   document.addEventListener('keydown', e => {
     const tag = e.target.tagName;
     if ((tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.body.dataset.tab === 'notes') return; // keep shortcuts on the soundboard tab only
+    if (document.body.dataset.tab === 'notes' || document.body.classList.contains('dlg-open')) return; // shortcuts only on the soundboard tab
     const i = '1234567890'.indexOf(e.key);
     if (i >= 0) {
       const btn = $('#sfxGrid').querySelectorAll('[data-sfx]')[i];
