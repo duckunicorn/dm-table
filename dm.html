@@ -28,6 +28,12 @@
     </div>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="DM screen sections">
+    <button role="tab" id="tabBtnSound" aria-selected="true" aria-controls="tabSound">Soundboard</button>
+    <button role="tab" id="tabBtnNotes" aria-selected="false" aria-controls="tabNotes">Notes &amp; AI</button>
+  </nav>
+
+  <div id="tabSound" role="tabpanel" aria-labelledby="tabBtnSound">
   <section class="panel now">
     <div>
       <div class="muted small" id="nowLbl">Music</div>
@@ -106,6 +112,84 @@
       </section>
     </div>
   </div>
+  </div>
+
+  <div id="tabNotes" role="tabpanel" aria-labelledby="tabBtnNotes" hidden>
+    <div class="notes-wrap">
+      <section class="panel">
+        <h2>Campaign notes <button class="small" id="newNote">+ New</button></h2>
+        <input class="search" id="nq" type="text" placeholder="Search notes" aria-label="Search notes">
+        <select id="ncat" aria-label="Filter by category" style="margin-top:8px"><option value="">All categories</option></select>
+        <div class="note-list" id="noteList"></div>
+        <div class="hstack" style="margin-top:10px">
+          <button class="small" id="exportNotes" title="Download a backup of all notes">Back up</button>
+          <label class="btn small" style="display:inline-flex;align-items:center">Restore<input type="file" id="importNotes" accept=".json,application/json" hidden></label>
+        </div>
+        <div class="muted small" style="margin-top:6px">Notes are saved in this browser only. Back up now and then.</div>
+      </section>
+
+      <section class="panel">
+        <div class="empty-big" id="noteEmpty">
+          <div>
+            <p style="font-size:18px;margin:0 0 8px">Nothing open yet.</p>
+            <p class="muted" style="margin:0 0 14px">Write down NPCs, places, factions, plot threads and session recaps. Link notes together with <code>[[Note name]]</code>.</p>
+            <button class="primary" id="newNote2">Start a note</button>
+          </div>
+        </div>
+        <div class="editor" id="editor" hidden>
+          <div class="meta">
+            <input id="nTitle" class="title-in" type="text" placeholder="Title" aria-label="Note title" maxlength="120">
+            <select id="nCat" aria-label="Category"></select>
+            <input id="nTags" type="text" placeholder="Tags, comma separated" aria-label="Tags">
+          </div>
+          <div class="hstack" style="justify-content:space-between">
+            <div class="seg" role="group" aria-label="View mode">
+              <button id="modeEdit" aria-pressed="true">Write</button>
+              <button id="modeRead" aria-pressed="false">Read</button>
+            </div>
+            <div class="hstack">
+              <span class="saved" id="savedLbl"></span>
+              <button class="small" id="askAbout" title="Ask the assistant about this note">Ask AI about this</button>
+              <button class="small danger" id="delNote">Delete</button>
+            </div>
+          </div>
+          <textarea id="nBody" class="body" placeholder="Write anything. Markdown works: # headings, **bold**, - lists. Link other notes with [[Their Title]]."></textarea>
+          <div class="md" id="nRead" hidden></div>
+        </div>
+      </section>
+
+      <section class="panel ai">
+        <h2>Assistant
+          <span class="hstack">
+            <span class="seg" role="group" aria-label="Assistant mode">
+              <button id="aiModeAsk" aria-pressed="true">Ask AI</button>
+              <button id="aiModeLook" aria-pressed="false">Look up</button>
+            </span>
+            <button class="icon ghost" id="aiGear" title="Assistant settings" aria-label="Assistant settings" aria-expanded="false">⚙</button>
+          </span>
+        </h2>
+        <div class="settings" id="aiSettings" hidden>
+          <label class="muted small" for="gKey">Gemini API key</label>
+          <div class="hstack"><input id="gKey" type="password" autocomplete="off" placeholder="Paste your key" style="flex:1"><button class="small" id="gKeySave">Save</button></div>
+          <p class="muted small">Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It's stored in this browser only and sent straight to Google. When you ask a question, the parts of your notes the assistant reads are sent to Google too. On the free tier, Google may use them to improve its products.</p>
+          <label class="muted small" for="gModel">Model</label>
+          <div class="hstack"><select id="gModel" style="flex:1"><option value="">Save a key to load models</option></select><button class="small icon" id="gModelRefresh" title="Reload model list" aria-label="Reload model list">↻</button></div>
+          <label class="row small"><input type="checkbox" class="switch" id="srdOnly"> Official SRD only (no third-party books)</label>
+          <button class="small danger" id="gKeyForget">Forget key</button>
+        </div>
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="chips2" id="aiChips"></div>
+        <form class="composer" id="aiForm" style="margin-top:8px">
+          <textarea id="aiIn" rows="2" placeholder="Ask about rules, monsters, spells or your campaign…" aria-label="Message"></textarea>
+          <button class="primary" type="submit" id="aiSend">Send</button>
+        </form>
+        <div class="hstack" style="margin-top:6px;justify-content:space-between">
+          <span class="muted small" id="aiHint">Rules data: Open5e (5e SRD, CC-BY-4.0)</span>
+          <button class="ghost small" id="aiClear">Clear chat</button>
+        </div>
+      </section>
+    </div>
+  </div>
 </div>
 
 <div class="gate hidden" id="lost">
@@ -124,5 +208,6 @@
 <script src="config.js"></script>
 <script src="common.js"></script>
 <script src="dm.js"></script>
+<script src="notes.js"></script>
 </body>
 </html>
