@@ -18,6 +18,36 @@ window.TT = (() => {
   };
   const isLocal = url => typeof url === 'string' && url.startsWith('local:');
 
+  // Campaigns and one-shots: notes, scenes and chat are kept per campaign.
+  const campaigns = {
+    list() {
+      let l = store.get('tt.campaigns', null);
+      if (!Array.isArray(l) || !l.length) { l = [{ id: 'default', name: 'My campaign', kind: 'campaign', created: Date.now() }]; store.set('tt.campaigns', l); }
+      return l;
+    },
+    current() {
+      const l = this.list(), id = store.get('tt.campaign', null);
+      return l.find(c => c.id === id) || l[0];
+    },
+    set(id) {
+      if (!this.list().some(c => c.id === id)) return;
+      store.set('tt.campaign', id);
+      window.dispatchEvent(new CustomEvent('campaignchange', { detail: this.current() }));
+    },
+    add(name, kind) {
+      const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name || '').trim().slice(0, 60) || 'Untitled', kind: kind === 'oneshot' ? 'oneshot' : 'campaign', created: Date.now() };
+      store.set('tt.campaigns', [...this.list(), c]);
+      return c;
+    },
+    update(id, patch) { store.set('tt.campaigns', this.list().map(c => c.id === id ? { ...c, ...patch } : c)); window.dispatchEvent(new CustomEvent('campaignchange', { detail: this.current() })); },
+    remove(id) {
+      const l = this.list().filter(c => c.id !== id);
+      store.set('tt.campaigns', l.length ? l : null);
+      store.del('tt.scenes.' + id);
+      if (store.get('tt.campaign', null) === id || !l.length) this.set(this.list()[0].id);
+    },
+  };
+
   class Engine {
     // resolve(url) returns a playable URL, or null if the file isn't here yet.
     constructor(resolve = u => u) {
@@ -115,6 +145,7 @@ window.TT = (() => {
         }
         this.ramp(n.g, a.vol, fresh ? fade : 0.3);
       }
+      if (this.live) this.ramp(this.live.g, on ? (this.liveVol ?? 1) : 0, 0.3);
     }
     sync(n, m, fade) {
       const go = () => {
@@ -146,6 +177,28 @@ window.TT = (() => {
       if (n.el.paused) n.el.play().catch(() => {});
     }
 
+    // Live audio the DM is sharing (a tab, the whole computer, or an audio input).
+    setLive(stream, vol = 1) {
+      this.clearLive();
+      if (!this.ctx || !stream) return;
+      const el = new Audio();
+      el.muted = true; el.srcObject = stream; el.play().catch(() => {}); // Chrome needs this for remote WebRTC audio to flow into Web Audio
+      const src = this.ctx.createMediaStreamSource(stream);
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      src.connect(g); g.connect(this.out);
+      this.live = { stream, el, src, g };
+      this.liveVol = vol;
+      this.ramp(g, this.enabled ? vol : 0, 0.5);
+    }
+    setLiveVol(vol) { this.liveVol = vol; if (this.live) this.ramp(this.live.g, this.enabled ? vol : 0, 0.2); }
+    clearLive() {
+      const l = this.live; if (!l) return;
+      this.live = null;
+      this.ramp(l.g, 0, 0.3);
+      setTimeout(() => { try { l.src.disconnect(); l.g.disconnect(); } catch {} l.el.srcObject = null; }, 400);
+    }
+
     load(url) {
       if (!this.buf.has(url)) {
         const src = this.resolve(url);
@@ -169,5 +222,8 @@ window.TT = (() => {
     }
   }
 
-  return { PREFIX, now, setOffset, esc, $, fmt, store, isLocal, Engine };
+  // Ask Opus for stereo, music-quality audio on live shares (WebRTC defaults to voice settings).
+  const hifi = sdp => sdp.replace(/a=fmtp:(\d+) ([^\r\n]*useinbandfec=1[^\r\n]*)/g, (m, pt, p) => `a=fmtp:${pt} ${p.replace(/;?(stereo|sprop-stereo|maxaveragebitrate)=[^;]*/g, '')};stereo=1;sprop-stereo=1;maxaveragebitrate=160000`);
+
+  return { PREFIX, now, setOffset, esc, $, fmt, store, isLocal, campaigns, hifi, Engine };
 })();
