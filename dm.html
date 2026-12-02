@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DM Screen</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23d6a24a%22/%3E%3Cpath d=%22M16 6l9 15H7z%22 fill=%22none%22 stroke=%22%2315110e%22 stroke-width=%222.2%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="dm">
+  <header class="dm-top">
+    <div class="room">
+      <div>
+        <div class="muted small">Table code</div>
+        <div class="code" id="code">····</div>
+      </div>
+      <button id="copyLink">Copy join link</button>
+      <span class="pill"><span class="dot" id="conn"></span><span id="pcount">Starting…</span></span>
+    </div>
+    <div class="toggles">
+      <label class="row small" title="Play the audio on this device too"><input type="checkbox" class="switch" id="hear"> Hear it here</label>
+      <label class="row small" title="When off, players don't see track names"><input type="checkbox" class="switch" id="showNames"> Show track names</label>
+      <label class="row small" style="width:210px">Master <input type="range" id="master" min="0" max="1" step="0.01" aria-label="Master volume for everyone"></label>
+      <button class="danger" id="stopAll" title="Fade out music and ambience (Esc)">Stop all</button>
+    </div>
+  </header>
+
+  <section class="panel now">
+    <div>
+      <div class="muted small" id="nowLbl">Music</div>
+      <div class="title" id="nowTitle">Nothing playing</div>
+      <div class="bar"><i id="nowBar"></i></div>
+      <div class="muted small" id="nowTime" style="margin-top:4px">&nbsp;</div>
+    </div>
+    <div class="ctrls">
+      <button id="pp" class="icon" title="Pause / resume (Space)">❚❚</button>
+      <button id="restart" class="icon" title="Restart track">⟲</button>
+      <button id="loop" aria-pressed="true" title="Loop the track">Loop</button>
+      <button id="stopMusic" class="danger">Stop music</button>
+      <label class="slider">Volume <input type="range" id="mvol" min="0" max="1" step="0.01"></label>
+      <label class="slider">Fade <input type="range" id="fade" min="0" max="10" step="0.5"><span id="fadeLbl">2s</span></label>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Music <button class="ghost small icon" id="refresh" title="Reload the sound library">↻</button></h2>
+      <input class="search" id="q" type="text" placeholder="Search music" aria-label="Search music">
+      <div class="list" id="musicList"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Ambience <button class="ghost small" id="ambStop">Clear</button></h2>
+      <p class="muted small" style="margin:6px 0 0">Layer as many as you like. Each loops.</p>
+      <div class="list" id="ambList"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Sound effects</h2>
+      <label class="row small muted" style="margin-top:8px">Volume <input type="range" id="sfxVol" min="0" max="1" step="0.01"></label>
+      <input class="search" id="sq" type="text" placeholder="Search effects" aria-label="Search effects">
+      <div class="sfx-grid" id="sfxGrid"></div>
+      <p class="muted small" style="margin:8px 0 0">Keys 1–9 and 0 fire the first ten.</p>
+    </section>
+
+    <div class="col">
+      <section class="panel">
+        <h2>Scenes</h2>
+        <p class="muted small" style="margin:6px 0 0">Save the current music and ambience mix, then bring it back with one click.</p>
+        <form class="hstack" id="sceneForm" style="margin-top:10px">
+          <input id="sceneName" type="text" placeholder="e.g. Tavern" maxlength="40" style="flex:1">
+          <button type="submit">Save</button>
+        </form>
+        <div class="stack" id="scenes"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Read-aloud</h2>
+        <form class="stack" id="bannerForm">
+          <textarea id="bannerText" placeholder="Show text full-screen on every player's device…" maxlength="600"></textarea>
+          <div class="hstack"><button class="primary" type="submit">Show to players</button><button type="button" id="bannerClear">Clear</button></div>
+        </form>
+      </section>
+
+      <section class="panel players">
+        <h2>Players</h2>
+        <ul id="players"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Add sounds</h2>
+        <div class="stack">
+          <select id="upCat" aria-label="Add as">
+            <option value="music">As music</option>
+            <option value="ambience">As ambience</option>
+            <option value="sfx">As a sound effect</option>
+          </select>
+          <label class="drop" id="drop">Drop audio files here or tap to choose<input type="file" id="file" multiple accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus,.webm" hidden></label>
+          <div class="muted small" id="upMsg">Files added here stay on this device and stream to players when you play them. They're never published on the website.</div>
+          <div class="stack" id="localList" style="margin-top:0"></div>
+          <a class="small hidden" id="repoLink" target="_blank" rel="noopener">Or add them to the website for everyone (GitHub upload)</a>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="gate hidden" id="lost">
+  <div class="panel">
+    <h1>Table already open</h1>
+    <p class="muted" style="margin:0" id="lostMsg">This table code is open in another tab or on another device. Close that one and try again, or switch to a new code.</p>
+    <button class="primary" id="retryHost">Try again</button>
+    <button id="newTable">Use a new code</button>
+    <a href="./">Back to start</a>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="dm.js"></script>
+</body>
+</html>

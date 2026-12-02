@@ -1,0 +1,173 @@
+// Shared by the DM screen and the player page: helpers + the audio engine.
+window.TT = (() => {
+  const PREFIX = 'dmtable-v1-'; // peer id = PREFIX + table code
+  let offset = 0;
+  const now = () => Date.now() + offset;
+  const setOffset = o => { offset = o; };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = s => document.querySelector(s);
+  const fmt = sec => {
+    if (!isFinite(sec) || sec < 0) return '–:––';
+    sec = Math.floor(sec);
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+  const isLocal = url => typeof url === 'string' && url.startsWith('local:');
+
+  class Engine {
+    // resolve(url) returns a playable URL, or null if the file isn't here yet.
+    constructor(resolve = u => u) {
+      this.resolve = resolve;
+      this.ctx = null; this.out = null;
+      this.music = null; this.amb = new Map(); this.buf = new Map();
+      this.state = null; this.userVol = 1; this.enabled = true;
+      setInterval(() => this.drift(), 4000);
+    }
+    get ready() { return !!this.ctx && this.ctx.state === 'running'; }
+
+    // Must be called from a click/tap (browser autoplay rules).
+    async unlock() {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+      if (!this.ctx) {
+        const C = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new C();
+        this.out = this.ctx.createGain();
+        this.out.gain.value = 0;
+        this.out.connect(this.ctx.destination);
+      }
+      try { await this.ctx.resume(); } catch {}
+      if (this.state) this.apply(this.state, 1.5);
+      return this.ready;
+    }
+    setUserVol(v) { this.userVol = v; if (this.state) this.ramp(this.out, (this.state.master ?? 1) * v, 0.15); }
+    setEnabled(on) { this.enabled = on; if (this.state) this.apply(this.state, 0.8); }
+
+    ramp(g, v, sec) {
+      if (!this.ctx || !g) return;
+      const p = g.gain, t = this.ctx.currentTime;
+      p.cancelScheduledValues(t);
+      p.setValueAtTime(p.value, t);
+      p.linearRampToValueAtTime(Math.max(0, v), t + Math.max(0.03, sec));
+    }
+    node(url, loop) {
+      const src = this.resolve(url);
+      if (!src) return null;
+      const el = new Audio();
+      el.preload = 'auto'; el.loop = loop; el.src = src;
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      this.ctx.createMediaElementSource(el).connect(g);
+      g.connect(this.out);
+      return { el, g, url };
+    }
+    drop(n, sec) {
+      if (!n) return;
+      n.dead = true;
+      this.ramp(n.g, 0, sec);
+      setTimeout(() => {
+        n.el.pause(); n.el.removeAttribute('src'); n.el.load();
+        try { n.g.disconnect(); } catch {}
+      }, sec * 1000 + 150);
+    }
+    pos(m, dur) {
+      let p = ((m.pausedAt || now()) - m.startedAt) / 1000;
+      if (dur && isFinite(dur) && dur > 0) p = m.loop ? p % dur : Math.min(p, dur);
+      return Math.max(0, p);
+    }
+
+    apply(s, fade = 2) {
+      this.state = s;
+      if (!this.ctx) return;
+      const on = this.enabled;
+      this.ramp(this.out, (s.master ?? 1) * this.userVol, 0.2);
+
+      const m = on ? s.music : null;
+      if (!m) { if (this.music) { this.drop(this.music, fade); this.music = null; } }
+      else if (!this.music || this.music.playId !== m.playId) {
+        const n = this.node(m.url, m.loop);
+        this.drop(this.music, fade);
+        this.music = null;
+        if (n) { n.playId = m.playId; this.music = n; this.sync(n, m, fade); }
+      } else {
+        this.music.el.loop = m.loop;
+        this.sync(this.music, m, 0.4);
+      }
+
+      const want = on ? s.ambience : {};
+      for (const [id, n] of this.amb) if (!want[id]) { this.drop(n, fade); this.amb.delete(id); }
+      for (const a of Object.values(want)) {
+        let n = this.amb.get(a.id);
+        const fresh = !n;
+        if (fresh) {
+          n = this.node(a.url, true);
+          if (!n) continue;
+          this.amb.set(a.id, n);
+          // start long loops at a random spot so they don't sound canned
+          n.el.addEventListener('loadedmetadata', () => {
+            const d = n.el.duration;
+            if (isFinite(d) && d > 8) n.el.currentTime = Math.random() * d * 0.7;
+          }, { once: true });
+          n.el.play().catch(() => {});
+        }
+        this.ramp(n.g, a.vol, fresh ? fade : 0.3);
+      }
+    }
+    sync(n, m, fade) {
+      const go = () => {
+        if (n.dead) return;
+        if (m.pausedAt) {
+          this.ramp(n.g, 0, 0.25);
+          setTimeout(() => {
+            if (this.music !== n || !this.state?.music?.pausedAt) return;
+            n.el.pause();
+            n.el.currentTime = this.pos(this.state.music, n.el.duration);
+          }, 280);
+        } else {
+          const want = this.pos(m, n.el.duration);
+          if (Math.abs(n.el.currentTime - want) > 1) n.el.currentTime = want;
+          if (n.el.paused) n.el.play().catch(() => {});
+          this.ramp(n.g, m.vol, fade);
+        }
+      };
+      if (n.el.readyState >= 1) go(); else n.el.addEventListener('loadedmetadata', go, { once: true });
+    }
+    // Keep music within ~1s of the DM's timeline.
+    drift() {
+      const n = this.music, m = this.state?.music;
+      if (!n || !m || m.pausedAt || n.dead || n.el.readyState < 2 || n.el.seeking || n.el.ended) return;
+      const d = n.el.duration, want = this.pos(m, d);
+      let diff = Math.abs(n.el.currentTime - want);
+      if (m.loop && isFinite(d)) diff = Math.min(diff, d - diff);
+      if (diff > 1.2) n.el.currentTime = want;
+      if (n.el.paused) n.el.play().catch(() => {});
+    }
+
+    load(url) {
+      if (!this.buf.has(url)) {
+        const src = this.resolve(url);
+        if (!src) return Promise.reject(new Error('not here yet'));
+        this.buf.set(url, fetch(src).then(r => r.arrayBuffer())
+          .then(a => new Promise((res, rej) => this.ctx.decodeAudioData(a, res, rej))));
+      }
+      return this.buf.get(url);
+    }
+    preload(urls) { if (this.ctx) for (const u of urls) this.load(u).catch(() => this.buf.delete(u)); }
+    async sfx(url, vol = 1) {
+      if (!this.ready || !this.enabled) return;
+      try {
+        const b = await this.load(url);
+        const src = this.ctx.createBufferSource();
+        const g = this.ctx.createGain();
+        src.buffer = b; g.gain.value = vol;
+        src.connect(g); g.connect(this.out);
+        src.start();
+      } catch (e) { this.buf.delete(url); }
+    }
+  }
+
+  return { PREFIX, now, setOffset, esc, $, fmt, store, isLocal, Engine };
+})();

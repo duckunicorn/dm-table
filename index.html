@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DM Table</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23d6a24a%22/%3E%3Cpath d=%22M16 6l9 15H7z%22 fill=%22none%22 stroke=%22%2315110e%22 stroke-width=%222.2%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="landing">
+  <header>
+    <h1>DM Table</h1>
+    <p>The DM runs the music, ambience and sound effects. Everyone at the table hears it, wherever they're sitting.</p>
+  </header>
+  <div class="cards">
+    <form class="panel" id="join">
+      <h2>Join a table</h2>
+      <label class="muted small" for="code">Table code from your DM</label>
+      <input id="code" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" required>
+      <label class="muted small" for="name">Your name</label>
+      <input id="name" maxlength="24" placeholder="e.g. Thalia the Bard" autocomplete="nickname">
+      <button class="primary" type="submit">Join</button>
+      <div class="err" id="joinErr" role="alert"></div>
+    </form>
+    <div class="panel">
+      <h2>Run a table</h2>
+      <p class="muted small" style="margin:0">Your DM screen is the host. Keep its tab open during the session. Players connect to it directly, and the code stays the same each time you come back on this device.</p>
+      <button class="primary" id="host" type="button">Open my DM screen</button>
+      <button type="button" id="fresh" class="ghost small">Start with a new code instead</button>
+    </div>
+  </div>
+</main>
+<script>
+{
+  const $ = s => document.querySelector(s);
+  const get = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const newCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = crypto.getRandomValues(new Uint32Array(4)); return [...r].map(x => A[x % A.length]).join(''); };
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('code')) $('#code').value = params.get('code').toUpperCase();
+  $('#name').value = get('tt.name', '');
+  $('#code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+
+  $('#join').addEventListener('submit', e => {
+    e.preventDefault();
+    const code = $('#code').value.trim().toUpperCase();
+    if (code.length !== 4) { $('#joinErr').textContent = 'Codes are 4 characters.'; return; }
+    set('tt.name', $('#name').value.trim());
+    location.href = 'play.html?code=' + encodeURIComponent(code);
+  });
+
+  const dm = get('tt.dm', null);
+  if (dm?.code) $('#host').textContent = 'Open my DM screen (' + dm.code + ')';
+  $('#host').addEventListener('click', () => {
+    if (!get('tt.dm', null)?.code) set('tt.dm', { code: newCode() });
+    location.href = 'dm.html';
+  });
+  $('#fresh').addEventListener('click', () => { set('tt.dm', { code: newCode() }); location.href = 'dm.html'; });
+}
+</script>
+</body>
+</html>

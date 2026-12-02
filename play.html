@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>At the Table</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23d6a24a%22/%3E%3Cpath d=%22M16 6l9 15H7z%22 fill=%22none%22 stroke=%22%2315110e%22 stroke-width=%222.2%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="player">
+  <div class="top">
+    <span class="pill"><span class="dot" id="conn"></span><span id="connTxt">Not joined yet</span></span>
+    <span class="pill">Table <span class="code" id="codeLbl">····</span></span>
+  </div>
+
+  <main class="stage">
+    <div>
+      <div class="orb" id="orb"><span class="ring"></span><span class="ring"></span><span class="ring"></span><span class="core"></span></div>
+      <div class="now-title" id="nowTitle">Silence, for now</div>
+      <div class="now-sub" id="nowSub">The DM hasn't started any music yet.</div>
+      <div class="chips" id="chips"></div>
+    </div>
+  </main>
+
+  <div class="bottom">
+    <div class="vol">
+      <span class="muted small">Volume</span>
+      <input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Your volume">
+    </div>
+    <label class="row small muted"><input type="checkbox" class="switch" id="wake" checked> Keep screen on</label>
+    <a href="./" class="small">Leave</a>
+  </div>
+</div>
+
+<div class="gate" id="gate">
+  <form class="panel" id="gateForm">
+    <h1>Take your seat</h1>
+    <p class="muted" style="margin:0">Table <span class="code" id="gateCode"></span>. Tap below to turn on sound. Your browser needs one tap before anything can play.</p>
+    <input id="gateName" maxlength="24" placeholder="Your name" autocomplete="nickname">
+    <button class="primary" type="submit" id="gateBtn">Turn on sound and join</button>
+    <div class="err" id="gateErr" role="alert"></div>
+    <p class="muted small" style="margin:0">Headphones or a speaker help. On iPhone, keep this tab open in front.</p>
+  </form>
+</div>
+
+<div class="banner hidden" id="banner" role="dialog" aria-live="polite">
+  <div class="scroll-card">
+    <div class="from">From the Dungeon Master</div>
+    <div class="text" id="bannerText"></div>
+    <button id="bannerClose">Close</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="play.js"></script>
+</body>
+</html>

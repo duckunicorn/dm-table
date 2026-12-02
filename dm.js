@@ -1,0 +1,451 @@
+{
+  const { PREFIX, esc, $, fmt, store, isLocal, Engine } = TT;
+  const session = store.get('tt.dm', null);
+  if (!session?.code) { location.replace('./'); throw new Error('no table'); }
+  const code = session.code;
+  const peerOpts = (window.TT_CONFIG && window.TT_CONFIG.peer) || {};
+  const CATS = ['music', 'ambience', 'sfx'];
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+  const clamp = (v, d = 1) => { v = Number(v); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d; };
+  const pretty = f => f.replace(/\.[a-z0-9]+$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // ---------- sounds added on this device (kept in IndexedDB) ----------
+  const DB = {
+    db: null,
+    open() {
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('dm-table', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('sounds', { keyPath: 'id' });
+        r.onsuccess = () => { this.db = r.result; res(); };
+        r.onerror = () => rej(r.error);
+      });
+    },
+    req(mode, fn) {
+      return new Promise((res, rej) => { const q = fn(this.db.transaction('sounds', mode).objectStore('sounds')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+    },
+    all() { return this.req('readonly', s => s.getAll()); },
+    put(v) { return this.req('readwrite', s => s.put(v)); },
+    del(id) { return this.req('readwrite', s => s.delete(id)); },
+  };
+  const localBlobs = new Map(); // id -> Blob
+  const localUrls = new Map();  // id -> object URL
+
+  let repoLib = { music: [], ambience: [], sfx: [] }, localLib = [];
+  let lib = { music: [], ambience: [], sfx: [] };
+  const INDEX = new Map();
+  function rebuild() {
+    lib = { music: [], ambience: [], sfx: [] };
+    INDEX.clear();
+    for (const c of CATS) for (const it of repoLib[c] || []) { const x = { ...it, cat: c }; lib[c].push(x); INDEX.set(x.id, x); }
+    for (const it of localLib) {
+      const x = { id: it.id, url: it.id, cat: it.cat, name: it.name, group: 'Added on this device', local: true, size: it.size };
+      lib[it.cat].push(x); INDEX.set(x.id, x);
+    }
+  }
+
+  // ---------- table state (kept on this device) ----------
+  const freshState = () => ({ music: null, ambience: {}, master: 1, showNames: true, banner: null });
+  let state = store.get('tt.state.' + code, null) || freshState();
+  let scenes = store.get('tt.scenes', []);
+  let fade = store.get('tt.fade', 2), sfxVol = store.get('tt.sfxVol', 1), q = '', sq = '';
+  const durations = new Map();
+
+  const engine = new Engine(url => isLocal(url) ? (localUrls.get(url) || null) : url);
+  TT.engine = engine; // handy for debugging in the console
+
+  const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2400); };
+  const throttle = (fn, ms = 120) => { let last = 0, t; return (...a) => { const n = Date.now(); clearTimeout(t); if (n - last >= ms) { last = n; fn(...a); } else t = setTimeout(() => { last = Date.now(); fn(...a); }, ms); }; };
+
+  $('#code').textContent = code;
+  $('#fade').value = fade; $('#fadeLbl').textContent = fade + 's';
+  $('#sfxVol').value = sfxVol;
+  $('#hear').checked = store.get('tt.hear', true);
+  engine.setEnabled($('#hear').checked);
+
+  // Browsers need one click before audio can start on this page.
+  const unlockOnce = () => { if ($('#hear').checked && !engine.ready) engine.unlock(); };
+  document.addEventListener('pointerdown', unlockOnce);
+  document.addEventListener('keydown', unlockOnce);
+
+  // ---------- players' connections ----------
+  const conns = new Map(); // peer id -> { c, name, ready, sent:Set }
+  let peer = null, hostTries = 0;
+
+  function setStatus() {
+    const online = peer && peer.open;
+    $('#conn').className = 'dot' + (online ? ' on' : '');
+    const n = conns.size;
+    $('#pcount').textContent = !online ? (peer && !peer.destroyed ? 'Connecting…' : 'Offline, retrying…') : n + (n === 1 ? ' player' : ' players');
+  }
+
+  function startHost() {
+    $('#lost').classList.add('hidden');
+    const p = peer = new Peer(PREFIX + code, peerOpts);
+    setStatus();
+    p.on('open', () => { hostTries = 0; setStatus(); });
+    p.on('connection', onConn);
+    p.on('disconnected', () => { setStatus(); setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 1500); });
+    p.on('close', setStatus);
+    p.on('error', e => {
+      if (e.type === 'unavailable-id') {
+        // Usually a tab that just closed; the service frees the code after a few seconds.
+        p.destroy();
+        if (++hostTries <= 4) setTimeout(startHost, 3000);
+        else $('#lost').classList.remove('hidden');
+      } else if (!p.open && ['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
+        p.destroy(); setStatus(); setTimeout(startHost, 4000);
+      }
+    });
+  }
+
+  function onConn(c) {
+    c.on('open', () => {
+      const pl = { c, name: String(c.metadata?.name || '').trim().slice(0, 24) || 'Adventurer', ready: false, sent: new Set() };
+      conns.set(c.peer, pl);
+      c.send({ t: 'state', state: playerView(state), fade: 1.5 });
+      renderPlayers();
+      pushLocal(pl, lib.sfx.filter(x => x.local).map(x => x.id));
+    });
+    c.on('data', d => onData(c, d));
+    c.on('close', () => { conns.delete(c.peer); renderPlayers(); });
+    c.on('error', () => {});
+  }
+
+  function onData(c, d) {
+    if (!d || typeof d !== 'object') return;
+    const pl = conns.get(c.peer);
+    if (d.t === 'ping') c.send({ t: 'pong', t0: d.t0, s: Date.now() });
+    else if (d.t === 'ready' && pl) { pl.ready = !!d.v; renderPlayers(); }
+    else if (d.t === 'need' && pl) pushLocal(pl, [d.id]);
+  }
+
+  // Stream device-only sounds to a player, one file at a time.
+  async function pushLocal(pl, ids) {
+    for (const id of ids) {
+      const it = INDEX.get(id), blob = localBlobs.get(id);
+      if (!it || !blob || pl.sent.has(id) || !pl.c.open) continue;
+      pl.sent.add(id);
+      try { pl.c.send({ t: 'file', id, cat: it.cat, mime: blob.type, data: await blob.arrayBuffer() }); }
+      catch { pl.sent.delete(id); }
+    }
+  }
+  const pushToAll = id => { if (isLocal(id)) for (const pl of conns.values()) pushLocal(pl, [id]); };
+  const broadcast = m => { for (const pl of conns.values()) if (pl.c.open) pl.c.send(m); };
+
+  function playerView(s) {
+    if (s.showNames) return s;
+    const v = JSON.parse(JSON.stringify(s));
+    if (v.music) v.music.name = null;
+    for (const a of Object.values(v.ambience)) a.name = null;
+    return v;
+  }
+
+  function emitState(f) {
+    engine.apply(state, f);
+    broadcast({ t: 'state', state: playerView(state), fade: f });
+    store.set('tt.state.' + code, state);
+    renderNow(); renderLists(); renderToggles();
+  }
+
+  // ---------- commands ----------
+  const musicFrom = (it, prev, c) => ({
+    playId: uid(), id: it.id, name: it.name, url: it.url, startedAt: Date.now(), pausedAt: null,
+    loop: typeof c.loop === 'boolean' ? c.loop : prev?.loop ?? true,
+    vol: clamp(c.vol, prev?.vol ?? 0.8),
+  });
+
+  function cmd(c) {
+    const s = state, now = Date.now();
+    let f = Number.isFinite(c.fade) ? c.fade : fade;
+    switch (c.type) {
+      case 'music.play': {
+        const it = INDEX.get(c.id); if (!it || it.cat === 'sfx') return;
+        pushToAll(it.id);
+        s.music = musicFrom(it, s.music, c); break;
+      }
+      case 'music.pause': if (s.music && !s.music.pausedAt) s.music.pausedAt = now; break;
+      case 'music.resume': if (s.music && s.music.pausedAt) { s.music.startedAt += now - s.music.pausedAt; s.music.pausedAt = null; } break;
+      case 'music.restart': if (s.music) { s.music.startedAt = now; if (s.music.pausedAt) s.music.pausedAt = now; } break;
+      case 'music.stop': s.music = null; break;
+      case 'music.vol': if (s.music) s.music.vol = clamp(c.vol); f = 0.3; break;
+      case 'music.loop': if (s.music) s.music.loop = !!c.loop; break;
+      case 'amb.toggle': {
+        if (s.ambience[c.id]) delete s.ambience[c.id];
+        else {
+          const it = INDEX.get(c.id); if (!it || it.cat === 'sfx') return;
+          pushToAll(it.id);
+          s.ambience[it.id] = { id: it.id, name: it.name, url: it.url, vol: clamp(c.vol, 0.6) };
+        }
+        break;
+      }
+      case 'amb.vol': if (s.ambience[c.id]) s.ambience[c.id].vol = clamp(c.vol); f = 0.3; break;
+      case 'amb.stopAll': s.ambience = {}; break;
+      case 'all.stop': s.music = null; s.ambience = {}; break;
+      case 'sfx': {
+        const it = INDEX.get(c.id); if (!it) return;
+        const msg = { t: 'sfx', url: it.url, name: s.showNames ? it.name : null, vol: clamp(c.vol, 1), at: now };
+        engine.sfx(it.url, msg.vol);
+        broadcast(msg);
+        return;
+      }
+      case 'master': s.master = clamp(c.vol); f = 0.2; break;
+      case 'showNames': s.showNames = !!c.on; break;
+      case 'banner': {
+        const t = String(c.text || '').trim().slice(0, 600);
+        s.banner = t ? { text: t, at: now, id: uid() } : null; break;
+      }
+      case 'scene.save': {
+        const name = String(c.name || '').trim().slice(0, 40); if (!name) return;
+        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })) };
+        const i = scenes.findIndex(x => x.name === name);
+        if (i >= 0) scenes[i] = sc; else scenes.push(sc);
+        store.set('tt.scenes', scenes); renderScenes(); return;
+      }
+      case 'scene.delete': scenes = scenes.filter(x => x.name !== c.name); store.set('tt.scenes', scenes); renderScenes(); return;
+      case 'scene.apply': {
+        const sc = scenes.find(x => x.name === c.name); if (!sc) return;
+        const it = sc.music && INDEX.get(sc.music.id);
+        if (it) {
+          pushToAll(it.id);
+          if (s.music && s.music.id === it.id && !s.music.pausedAt) s.music.vol = clamp(sc.music.vol, s.music.vol);
+          else s.music = musicFrom(it, null, { vol: sc.music.vol, loop: sc.music.loop });
+        } else s.music = null;
+        const amb = {};
+        for (const a of sc.ambience) {
+          const ai = INDEX.get(a.id); if (!ai) continue;
+          pushToAll(ai.id);
+          amb[ai.id] = s.ambience[ai.id] ? { ...s.ambience[ai.id], vol: clamp(a.vol) } : { id: ai.id, name: ai.name, url: ai.url, vol: clamp(a.vol, 0.6) };
+        }
+        s.ambience = amb; break;
+      }
+      default: return;
+    }
+    emitState(f);
+  }
+
+  // ---------- rendering ----------
+  function renderToggles() {
+    $('#showNames').checked = state.showNames;
+    if (document.activeElement !== $('#master')) $('#master').value = state.master;
+  }
+
+  function renderNow() {
+    const m = state.music;
+    $('#nowTitle').textContent = m ? m.name : 'Nothing playing';
+    $('#nowLbl').textContent = m ? (m.pausedAt ? 'Music · paused' : 'Music · playing') : 'Music';
+    $('#pp').textContent = m && m.pausedAt ? '▶' : '❚❚';
+    $('#pp').disabled = $('#restart').disabled = $('#stopMusic').disabled = $('#loop').disabled = !m;
+    $('#loop').setAttribute('aria-pressed', String(!!(m ? m.loop : true)));
+    if (m && document.activeElement !== $('#mvol')) $('#mvol').value = m.vol;
+    const src = m && engine.resolve(m.url);
+    if (src && !durations.has(m.url)) {
+      durations.set(m.url, NaN);
+      const a = new Audio(); a.preload = 'metadata'; a.src = src;
+      a.onloadedmetadata = () => { durations.set(m.url, a.duration); a.removeAttribute('src'); };
+    }
+    tick();
+  }
+
+  function tick() {
+    const m = state.music;
+    if (!m) { $('#nowBar').style.width = '0%'; $('#nowTime').innerHTML = '&nbsp;'; return; }
+    const d = engine.music?.playId === m.playId && isFinite(engine.music.el.duration) ? engine.music.el.duration : durations.get(m.url);
+    const p = engine.pos(m, d);
+    $('#nowBar').style.width = isFinite(d) && d > 0 ? (p / d * 100).toFixed(2) + '%' : '0%';
+    $('#nowTime').textContent = fmt(p) + ' / ' + fmt(d) + (m.loop ? ' · looping' : '');
+  }
+  setInterval(tick, 500);
+
+  const groupBy = items => { const g = new Map(); for (const it of items) { if (!g.has(it.group)) g.set(it.group, []); g.get(it.group).push(it); } return g; };
+  const match = (it, term) => !term || (it.name + ' ' + it.group).toLowerCase().includes(term.toLowerCase());
+
+  function renderLists() {
+    const cur = state.music?.id;
+    let h = '';
+    for (const [g, items] of groupBy(lib.music.filter(it => match(it, q)))) {
+      if (g) h += `<div class="group">${esc(g)}</div>`;
+      h += items.map(it => `<button class="item${it.id === cur ? ' active' : ''}" data-music="${esc(it.id)}"><span class="nm">${esc(it.name)}</span>${it.id === cur ? '<span class="dot live"></span>' : ''}</button>`).join('');
+    }
+    $('#musicList').innerHTML = h || `<div class="empty">${lib.music.length ? 'No matches.' : 'No music yet. Add some below.'}</div>`;
+
+    const on = state.ambience;
+    h = '';
+    for (const [g, items] of groupBy(lib.ambience)) {
+      if (g) h += `<div class="group">${esc(g)}</div>`;
+      h += items.map(it => {
+        const a = on[it.id];
+        return `<div class="amb${a ? ' on' : ''}"><button class="item" data-amb="${esc(it.id)}"><span class="dot${a ? ' live' : ''}"></span><span class="nm">${esc(it.name)}</span></button>${a ? `<input type="range" min="0" max="1" step="0.01" value="${a.vol}" data-ambvol="${esc(it.id)}" aria-label="${esc(it.name)} volume">` : ''}</div>`;
+      }).join('');
+    }
+    if (document.activeElement?.dataset?.ambvol == null) $('#ambList').innerHTML = h || '<div class="empty">No ambience yet. Add loops (rain, wind, crowd…) below.</div>';
+
+    const keys = '1234567890';
+    const sItems = lib.sfx.filter(it => match(it, sq));
+    $('#sfxGrid').innerHTML = sItems.map((it, i) => `<button class="sfx" data-sfx="${esc(it.id)}">${i < 10 ? `<kbd>${keys[i]}</kbd>` : ''}${esc(it.name)}</button>`).join('')
+      || `<div class="empty">${lib.sfx.length ? 'No matches.' : 'No effects yet. Add short clips below.'}</div>`;
+
+    $('#localList').innerHTML = localLib.length
+      ? localLib.map(it => `<div class="scene"><span class="nm small" style="flex:1;align-self:center">${esc(it.name)} <span class="muted">· ${esc(it.cat)} · ${(it.size / 1048576).toFixed(1)} MB</span></span><button class="icon ghost" data-localdel="${esc(it.id)}" aria-label="Remove ${esc(it.name)}" title="Remove from this device">✕</button></div>`).join('')
+      : '';
+  }
+
+  function renderScenes() {
+    $('#scenes').innerHTML = scenes.map(s => {
+      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null].filter(Boolean).join(' + ') || 'silence';
+      return `<div class="scene"><button data-scene="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="muted small">· ${esc(bits)}</span></button><button class="icon ghost" data-scenedel="${esc(s.name)}" title="Delete scene" aria-label="Delete ${esc(s.name)}">✕</button></div>`;
+    }).join('') || '<div class="empty">No scenes saved yet.</div>';
+  }
+
+  function renderPlayers() {
+    setStatus();
+    const ps = [...conns.values()];
+    $('#players').innerHTML = ps.map(p => `<li><span class="dot${p.ready ? ' on' : ''}"></span>${esc(p.name)}${p.ready ? '' : ' <span class="muted small">· sound not on yet</span>'}</li>`).join('')
+      || '<li class="empty">No one has joined. Share the code or the link.</li>';
+  }
+
+  // ---------- controls ----------
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.music) cmd({ type: 'music.play', id: d.music });
+    else if (d.amb) cmd({ type: 'amb.toggle', id: d.amb });
+    else if (d.sfx) fireSfx(d.sfx, b);
+    else if (d.scene) cmd({ type: 'scene.apply', name: d.scene });
+    else if (d.scenedel) cmd({ type: 'scene.delete', name: d.scenedel });
+    else if (d.localdel) removeLocal(d.localdel);
+  });
+  const ambVol = throttle((id, vol) => cmd({ type: 'amb.vol', id, vol }));
+  document.addEventListener('input', e => { if (e.target.dataset.ambvol) ambVol(e.target.dataset.ambvol, Number(e.target.value)); });
+  document.addEventListener('change', e => { if (e.target.dataset.ambvol) setTimeout(renderLists, 150); });
+
+  function fireSfx(id, btn) {
+    cmd({ type: 'sfx', id, vol: sfxVol });
+    if (btn) { btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250); }
+  }
+  const togglePause = () => { const m = state.music; if (m) cmd({ type: m.pausedAt ? 'music.resume' : 'music.pause' }); };
+  $('#pp').addEventListener('click', togglePause);
+  $('#restart').addEventListener('click', () => cmd({ type: 'music.restart' }));
+  $('#stopMusic').addEventListener('click', () => cmd({ type: 'music.stop' }));
+  $('#loop').addEventListener('click', () => cmd({ type: 'music.loop', loop: !state.music?.loop }));
+  $('#mvol').addEventListener('input', throttle(e => cmd({ type: 'music.vol', vol: Number(e.target.value) })));
+  $('#master').addEventListener('input', throttle(e => cmd({ type: 'master', vol: Number(e.target.value) })));
+  $('#fade').addEventListener('input', e => { fade = Number(e.target.value); $('#fadeLbl').textContent = fade + 's'; store.set('tt.fade', fade); });
+  $('#sfxVol').addEventListener('input', e => { sfxVol = Number(e.target.value); store.set('tt.sfxVol', sfxVol); });
+  $('#stopAll').addEventListener('click', () => cmd({ type: 'all.stop' }));
+  $('#ambStop').addEventListener('click', () => cmd({ type: 'amb.stopAll' }));
+  $('#showNames').addEventListener('change', e => cmd({ type: 'showNames', on: e.target.checked }));
+  $('#hear').addEventListener('change', async e => {
+    store.set('tt.hear', e.target.checked);
+    if (e.target.checked) await engine.unlock();
+    engine.setEnabled(e.target.checked);
+  });
+  $('#refresh').addEventListener('click', async () => { await loadRepoLib(); toast('Library reloaded'); });
+  $('#q').addEventListener('input', e => { q = e.target.value; renderLists(); });
+  $('#sq').addEventListener('input', e => { sq = e.target.value; renderLists(); });
+
+  $('#sceneForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#sceneName').value.trim(); if (!name) return;
+    cmd({ type: 'scene.save', name });
+    $('#sceneName').value = '';
+    toast('Saved scene “' + name + '”');
+  });
+  $('#bannerForm').addEventListener('submit', e => { e.preventDefault(); cmd({ type: 'banner', text: $('#bannerText').value }); toast('Shown to players'); });
+  $('#bannerClear').addEventListener('click', () => { cmd({ type: 'banner', text: '' }); $('#bannerText').value = ''; });
+
+  const joinLink = () => new URL('./?code=' + code, location.href).href;
+  $('#copyLink').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(joinLink()); toast('Copied: ' + joinLink()); }
+    catch { window.prompt('Join link', joinLink()); }
+  });
+
+  $('#retryHost').addEventListener('click', () => { hostTries = 0; peer?.destroy(); startHost(); });
+  $('#newTable').addEventListener('click', () => {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const r = crypto.getRandomValues(new Uint32Array(4));
+    store.set('tt.dm', { code: [...r].map(x => A[x % A.length]).join('') });
+    location.reload();
+  });
+
+  // keyboard: 1-0 fire effects, space pauses, Esc stops everything
+  document.addEventListener('keydown', e => {
+    const tag = e.target.tagName;
+    if ((tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const i = '1234567890'.indexOf(e.key);
+    if (i >= 0) {
+      const btn = $('#sfxGrid').querySelectorAll('[data-sfx]')[i];
+      if (btn) { e.preventDefault(); fireSfx(btn.dataset.sfx, btn); }
+    } else if (e.key === ' ' && tag !== 'BUTTON') { e.preventDefault(); togglePause(); }
+    else if (e.key === 'Escape') cmd({ type: 'all.stop' });
+  });
+
+  // ---------- adding sounds from this device ----------
+  const AUDIO_EXT = /\.(mp3|ogg|oga|opus|wav|m4a|aac|flac|webm)$/i;
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+  $('#file').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+
+  async function addFiles(fileList) {
+    const cat = $('#upCat').value;
+    const files = [...(fileList || [])].filter(f => AUDIO_EXT.test(f.name) || (f.type || '').startsWith('audio/'));
+    if (!files.length) { $('#upMsg').textContent = 'Those don’t look like audio files.'; return; }
+    if (!DB.db) { $('#upMsg').textContent = 'This browser can’t store files (private browsing?).'; return; }
+    let added = 0, big = 0;
+    for (const f of files) {
+      if (f.size > 60 * 1048576) { big++; continue; }
+      const id = 'local:' + uid();
+      const blob = new Blob([await f.arrayBuffer()], { type: f.type || 'audio/mpeg' });
+      const rec = { id, cat, name: pretty(f.name), size: f.size, blob, added: Date.now() };
+      try { await DB.put(rec); } catch { $('#upMsg').textContent = 'Storage is full on this device.'; break; }
+      localBlobs.set(id, blob); localUrls.set(id, URL.createObjectURL(blob));
+      localLib.push({ id, cat, name: rec.name, size: f.size });
+      added++;
+    }
+    rebuild(); renderLists();
+    $('#upMsg').textContent = `Added ${added} sound${added === 1 ? '' : 's'} on this device.` + (big ? ` Skipped ${big} over 60 MB.` : '');
+    for (const pl of conns.values()) pushLocal(pl, lib.sfx.filter(x => x.local).map(x => x.id));
+  }
+
+  async function removeLocal(id) {
+    try { await DB.del(id); } catch {}
+    localLib = localLib.filter(x => x.id !== id);
+    localBlobs.delete(id);
+    rebuild(); renderLists();
+  }
+
+  // "Add to the website" link when hosted on GitHub Pages
+  function repoUploadLink() {
+    const h = location.hostname;
+    if (!h.endsWith('.github.io')) return null;
+    const user = h.split('.')[0];
+    const first = location.pathname.split('/')[1];
+    const repo = first && !first.includes('.') ? first : h;
+    return `https://github.com/${user}/${repo}/upload/main/sounds/${$('#upCat').value}`;
+  }
+  const updateRepoLink = () => { const l = repoUploadLink(); $('#repoLink').classList.toggle('hidden', !l); if (l) $('#repoLink').href = l; };
+  $('#upCat').addEventListener('change', updateRepoLink);
+  updateRepoLink();
+
+  // ---------- start ----------
+  async function loadRepoLib() {
+    try { repoLib = await (await fetch('sounds/library.json', { cache: 'no-cache' })).json(); } catch { repoLib = { music: [], ambience: [], sfx: [] }; }
+    rebuild(); renderLists(); renderNow();
+  }
+
+  (async () => {
+    try {
+      await DB.open();
+      for (const r of await DB.all()) {
+        localBlobs.set(r.id, r.blob); localUrls.set(r.id, URL.createObjectURL(r.blob));
+        localLib.push({ id: r.id, cat: r.cat, name: r.name, size: r.size });
+      }
+    } catch {}
+    await loadRepoLib();
+    renderScenes(); renderPlayers(); renderToggles();
+    engine.apply(state, 1);
+    startHost();
+  })();
+}
