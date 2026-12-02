@@ -16,7 +16,7 @@
   TT.engine = engine; // handy for debugging in the console
 
   let peer = null, peerReady = null, conn = null, attempt = null, retryT = null;
-  let joined = false, state = null, wakeLock = null;
+  let joined = false, state = null, wakeLock = null, liveCall = null;
   let name = store.get('tt.name', '');
   let dismissedBanner = store.get('tt.banner.' + code, null);
   const pending = new Map();
@@ -49,6 +49,16 @@
       else if (joined) scheduleRetry();
     });
     p.on('disconnected', () => { setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 1500); });
+    // Live audio from the DM (Pocket Bard, another tab, an audio input) arrives as a call.
+    p.on('call', call => {
+      if (call.peer !== PREFIX + code) { call.close(); return; }
+      try { liveCall?.close(); } catch {}
+      liveCall = call;
+      call.answer(undefined, { sdpTransform: TT.hifi });
+      call.on('stream', st => { engine.setLive(st, state?.live?.vol ?? 0.9); render(); });
+      call.on('close', () => { if (liveCall === call) { liveCall = null; engine.clearLive(); render(); } });
+      call.on('error', () => {});
+    });
     return peerReady;
   }
 
@@ -149,6 +159,7 @@
   function onState(s, fade = 2) {
     state = s;
     engine.apply(s, fade);
+    if (s.live?.on) engine.setLiveVol(s.live.vol ?? 0.9); else engine.clearLive();
     render();
   }
 
@@ -157,8 +168,12 @@
     if (!s) return;
     const m = s.music;
     const amb = Object.values(s.ambience || {});
-    $('#orb').classList.toggle('playing', !!((m && !m.pausedAt) || amb.length));
-    if (m) {
+    const live = !!(s.live?.on && engine.live);
+    $('#orb').classList.toggle('playing', !!((m && !m.pausedAt) || amb.length || live));
+    if (!m && live) {
+      $('#nowTitle').textContent = 'Live from the DM';
+      $('#nowSub').textContent = 'The DM is streaming sound to the table';
+    } else if (m) {
       $('#nowTitle').textContent = m.name || 'Music is playing';
       $('#nowSub').textContent = m.pausedAt ? 'Paused by the DM' : (m.name ? 'Now playing' : 'The DM is keeping the track a secret');
     } else if (amb.length) {
@@ -168,7 +183,18 @@
       $('#nowTitle').textContent = 'Silence, for now';
       $('#nowSub').textContent = "The DM hasn't started any music.";
     }
-    $('#chips').innerHTML = amb.filter(a => a.name).map(a => `<span class="chip">${esc(a.name)}</span>`).join('');
+    $('#chips').innerHTML = (live && m ? '<span class="chip">Live audio from the DM</span>' : '') + amb.filter(a => a.name).map(a => `<span class="chip">${esc(a.name)}</span>`).join('');
+
+    // Spotify: each player listens on their own account.
+    const sp = s.spotify;
+    const ok = sp && /^(playlist|album|track|episode|show|artist)$/.test(sp.type) && /^[A-Za-z0-9]+$/.test(sp.id);
+    const src = ok ? `https://open.spotify.com/embed/${sp.type}/${sp.id}?theme=0` : '';
+    const box = $('#spot');
+    box.hidden = !ok;
+    if (ok && box.dataset.src !== src) {
+      box.dataset.src = src;
+      box.innerHTML = `<iframe title="Spotify" src="${src}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe><p>The DM picked this on Spotify. Press play to hear it on your own account (log in to Spotify in this browser for full tracks). Lower the volume here if it clashes.</p>`;
+    } else if (!ok) { box.dataset.src = ''; box.innerHTML = ''; }
 
     const b = s.banner;
     if (b && b.id !== dismissedBanner) { $('#bannerText').textContent = b.text; $('#banner').classList.remove('hidden'); }
