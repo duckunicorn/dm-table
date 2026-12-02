@@ -22,6 +22,17 @@ It's a static site, so it runs on GitHub Pages for free with no server. Your DM 
 - **Players**: a green dot means that player's sound is on.
 - **Hear it here**: switch it off if you're at the same table as your players.
 
+## Notes & AI tab
+
+The DM screen has a second tab for campaign notes and an assistant. Switching tabs doesn't stop the music.
+
+- **Notes:** NPCs, locations, factions, quests, lore, items and session recaps. Markdown works, and `[[Note Title]]` links one note to another (clicking a link to a note that doesn't exist yet creates it). Notes save automatically **in this browser only**, so use **Back up** now and then. **Restore** loads a backup on another device.
+- **Look up (no AI, no key):** search the official 5e SRD (2014 and 2024 rules) for monsters, spells, items and rules, and get a formatted stat card. Data comes from [Open5e](https://open5e.com).
+- **Ask AI:** a Gemini assistant that searches your notes and the SRD to answer questions ("stat block for a bandit captain", "how does grappling work?", "what do my notes say about the Black Lantern?"). It can also write notes when you ask, and each change it makes has an Undo button.
+  - Get a free API key at <https://aistudio.google.com/apikey> and paste it under ⚙. It's stored in this browser only and sent directly to Google.
+  - When you ask something, the notes the assistant reads are sent to Google. On the free tier, Google may use them to improve its products.
+  - Only the SRD is official here. Monsters and spells that exist only in published books aren't in it, and the assistant will say so instead of making up numbers.
+
 ## Adding sounds: two ways
 
 **From the DM screen (private):** drop files on **Add sounds**. They're saved in your browser on that device, and players receive them over the connection when you play them. They're never published on the website. This is the best option for music you don't own the rights to share.
