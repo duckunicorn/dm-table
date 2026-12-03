@@ -107,7 +107,9 @@
       renderNow();
     } catch (e) { if (e.status === 401) render(); else err(explain(e)); }
   }
-  const playUri = uri => act(() => api('/me/player/play' + devQ(), { method: 'PUT', body: /^spotify:track:/.test(uri) ? { uris: [uri] } : { context_uri: uri } }), 600);
+  const OK = /^spotify:(track|episode|playlist|album|artist|show):[A-Za-z0-9]+$/;
+  const playUri = (uri, ctx) => act(() => api('/me/player/play' + devQ(), { method: 'PUT',
+    body: ctx && OK.test(ctx) ? { context_uri: ctx, offset: { uri } } : /^spotify:(track|episode):/.test(uri) ? { uris: [uri] } : { context_uri: uri } }), 600);
   async function pause() { if (player?.is_playing) await api('/me/player/pause' + devQ(), { method: 'PUT' }); }
 
   // Spotify has no fade, so step the volume down before pausing.
@@ -121,27 +123,82 @@
   }
 
   // ---------- lists ----------
+  // Rows: playlists and albums can be opened to pick one song; anything can be pinned for this campaign.
+  const pinKey = () => 'tt.sp.pins.' + TT.campaigns.current().id;
+  let pins = store.get(pinKey(), []);
+  let opened = null;   // { uri, name } of the playlist or album whose songs are showing
+  const isPinned = uri => pins.some(p => p.uri === uri);
+  const artistsOf = t => (t?.artists || []).map(x => x.name).join(', ');
+  const enc = o => esc(JSON.stringify(o));
+  // play: { uri } or { uri, ctx } (a song inside a playlist or album, so the rest of it carries on afterwards)
+  function row(it) {
+    names[it.uri] = it.name;
+    const openable = /^spotify:(playlist|album):/.test(it.uri);
+    const img = httpsImg(it.img);
+    return `<div class="sp-row"><button class="item sp-item" data-spplay="${esc(it.uri)}" data-spctx="${esc(it.ctx || '')}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="sp-ph">${it.num ? esc(String(it.num)) : ''}</span>`}<span class="nm"><b>${esc(it.name)}</b><span class="muted small">${esc(it.sub || '')}</span></span></button>`
+      + (openable ? `<button class="icon ghost" data-spopen="${esc(it.uri)}" data-spname="${esc(it.name)}" title="Show songs" aria-label="Show songs in ${esc(it.name)}">☰</button>` : '')
+      + `<button class="icon ghost sp-pin${isPinned(it.uri) ? ' on' : ''}" data-sppin="${enc(it)}" title="${isPinned(it.uri) ? 'Unpin' : 'Pin for this campaign'}" aria-label="${isPinned(it.uri) ? 'Unpin' : 'Pin'} ${esc(it.name)}">${isPinned(it.uri) ? '★' : '☆'}</button></div>`;
+  }
+  const pl2it = p => ({ uri: p.uri, name: p.name, sub: 'Playlist · ' + (p.owner?.display_name || '') + ((p.items?.total ?? p.tracks?.total) ? ' · ' + (p.items?.total ?? p.tracks?.total) + ' songs' : ''), img: p.images?.[0]?.url });
+  const al2it = a => ({ uri: a.uri, name: a.name, sub: 'Album · ' + artistsOf(a), img: a.images?.[0]?.url });
+  const tr2it = (t, ctx, num) => ({ uri: t.uri, name: t.name, sub: (t.type === 'episode' ? 'Episode · ' + (t.show?.name || '') : 'Song · ' + artistsOf(t)), img: ctx ? '' : (t.album?.images?.[0]?.url || t.images?.[0]?.url), ctx, num });
+  const empty = msg => `<div class="empty">${msg}</div>`;
+
+  async function songsOf(uri) {
+    const [, kind, id] = uri.split(':');
+    if (kind === 'album') {
+      const j = await api(`/albums/${id}/tracks?limit=50`);
+      return (j?.items || []).filter(Boolean).map((t, i) => tr2it(t, uri, i + 1));
+    }
+    const out = [];
+    let next = `/playlists/${id}/items?limit=50&additional_types=track,episode`;
+    for (let page = 0; next && page < 4; page++) {   // up to 200 songs
+      const j = await api(next);
+      (j?.items || []).forEach(x => { const t = x?.item || x?.track; if (t?.uri && !t.is_local) out.push(tr2it(t, uri, out.length + 1)); });
+      next = j?.next ? j.next.replace(API, '') : null;
+    }
+    return out;
+  }
+
   async function loadList() {
     if (!tok) return;
     const box = $('#spList');
+    $('#spBack').hidden = !opened;
+    $('#spOpenName').textContent = opened ? opened.name : '';
     try {
-      if (view === 'playlists') {
-        if (!lastPlaylists) { box.innerHTML = '<div class="empty">Loading your playlists…</div>'; lastPlaylists = (await api('/me/playlists?limit=50'))?.items || []; }
-        box.innerHTML = lastPlaylists.filter(Boolean).map(p => row(p.uri, p.name, `${p.owner?.display_name || ''}${p.items?.total ?? p.tracks?.total ? ' · ' + (p.items?.total ?? p.tracks?.total) + ' songs' : ''}`, p.images?.[0]?.url)).join('') || '<div class="empty">No playlists yet. Make some in Spotify.</div>';
+      if (opened) {
+        box.innerHTML = empty('Loading songs…');
+        const songs = await songsOf(opened.uri);
+        box.innerHTML = songs.map(row).join('') || empty('No songs in this one.');
+      } else if (view === 'pinned') {
+        box.innerHTML = pins.map(row).join('') || empty('Nothing pinned for this campaign yet. Tap ☆ next to any song, playlist or album to keep it here, like a boss theme or the tavern playlist.');
+      } else if (view === 'playlists') {
+        if (!lastPlaylists) { box.innerHTML = empty('Loading your playlists…'); lastPlaylists = (await api('/me/playlists?limit=50'))?.items || []; }
+        box.innerHTML = lastPlaylists.filter(Boolean).map(p => row(pl2it(p))).join('') || empty('No playlists yet. Make some in Spotify.');
       } else {
         const q = $('#spQ').value.trim();
-        if (!q) { box.innerHTML = '<div class="empty">Search for a playlist, album or song. Try “tavern music” or “dungeon ambience”.</div>'; return; }
-        box.innerHTML = '<div class="empty">Searching…</div>';
-        const j = await api('/search?' + new URLSearchParams({ q, type: 'playlist,album,track', limit: '6' }));
-        const pl = (j?.playlists?.items || []).filter(Boolean).map(p => row(p.uri, p.name, 'Playlist · ' + (p.owner?.display_name || ''), p.images?.[0]?.url));
-        const al = (j?.albums?.items || []).filter(Boolean).map(a => row(a.uri, a.name, 'Album · ' + (a.artists || []).map(x => x.name).join(', '), a.images?.[0]?.url));
-        const tr = (j?.tracks?.items || []).filter(Boolean).map(t => row(t.uri, t.name, 'Song · ' + (t.artists || []).map(x => x.name).join(', '), t.album?.images?.[0]?.url));
-        box.innerHTML = [...pl, ...al, ...tr].join('') || '<div class="empty">Nothing found.</div>';
+        if (!q) { box.innerHTML = empty('Search for a song, playlist or album. Try “tavern music” or “dungeon ambience”.'); return; }
+        box.innerHTML = empty('Searching…');
+        const j = await api('/search?' + new URLSearchParams({ q, type: 'track,playlist,album', limit: '10' }));
+        const tr = (j?.tracks?.items || []).filter(Boolean).map(t => row(tr2it(t)));
+        const pl = (j?.playlists?.items || []).filter(Boolean).slice(0, 5).map(p => row(pl2it(p)));
+        const al = (j?.albums?.items || []).filter(Boolean).slice(0, 5).map(a => row(al2it(a)));
+        box.innerHTML = (tr.length ? '<div class="sp-head">Songs</div>' + tr.join('') : '') + (pl.length ? '<div class="sp-head">Playlists</div>' + pl.join('') : '') + (al.length ? '<div class="sp-head">Albums</div>' + al.join('') : '') || empty('Nothing found.');
       }
-    } catch (e) { box.innerHTML = ''; err(explain(e)); }
+      renderNow();
+    } catch (e) {
+      if (opened && e.status === 403) box.innerHTML = empty('Spotify only shows the songs of playlists you made or collaborate on. You can still play it whole, or search for the song you want.');
+      else { box.innerHTML = ''; err(explain(e)); }
+    }
   }
+  function togglePin(it) {
+    pins = isPinned(it.uri) ? pins.filter(p => p.uri !== it.uri) : [...pins, { uri: it.uri, name: it.name, sub: it.sub, img: it.img, ctx: it.ctx || undefined }];
+    store.set(pinKey(), pins);
+    toast(isPinned(it.uri) ? 'Pinned to ' + TT.campaigns.current().name : 'Unpinned');
+    loadList();
+  }
+  window.addEventListener('campaignchange', () => { pins = store.get(pinKey(), []); if (view === 'pinned' && !opened) loadList(); });
   const httpsImg = u => /^https:\/\/[^"'<>\s]+$/.test(u || '') ? u : '';
-  const row = (uri, name, sub, img) => (names[uri] = name, `<button class="item sp-item" data-spplay="${esc(uri)}" data-spname="${esc(name)}">${httpsImg(img) ? `<img src="${esc(httpsImg(img))}" alt="" loading="lazy">` : '<span class="sp-ph"></span>'}<span class="nm"><b>${esc(name)}</b><span class="muted small">${esc(sub)}</span></span></button>`);
 
   // ---------- rendering ----------
   function showSetup(open) {
@@ -157,9 +214,10 @@
     $('#spLogin').textContent = has ? 'Connect Spotify' : 'Set up Spotify control';
     if (!has && !$('#spSetup').hidden) showSetup(true);
     if (on && !pollT) pollT = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);
+    $('#spTabPin').setAttribute('aria-pressed', String(view === 'pinned'));
     $('#spTabPl').setAttribute('aria-pressed', String(view === 'playlists'));
     $('#spTabSearch').setAttribute('aria-pressed', String(view === 'search'));
-    $('#spQ').hidden = view !== 'search';
+    $('#spQ').hidden = view !== 'search' || !!opened;
   }
   function renderNow() {
     const it = player?.item;
@@ -176,7 +234,7 @@
     $('#spVol').disabled = !player?.device?.supports_volume;
     $('#spShuf').setAttribute('aria-pressed', String(!!player?.shuffle_state));
     const ctx = player?.context?.uri;
-    document.querySelectorAll('#spList [data-spplay]').forEach(b => b.classList.toggle('active', b.dataset.spplay === ctx || b.dataset.spplay === it?.uri));
+    document.querySelectorAll('#spList [data-spplay]').forEach(b => b.classList.toggle('active', b.dataset.spplay === it?.uri || (b.dataset.spplay === ctx && !b.dataset.spctx)));
   }
 
   // ---------- controls ----------
@@ -198,11 +256,21 @@
   let volT = null;
   $('#spVol').addEventListener('input', e => { clearTimeout(volT); volT = setTimeout(() => act(() => api(`/me/player/volume?volume_percent=${Math.round(e.target.value)}` + devQ().replace('?', '&'), { method: 'PUT' }), 800), 250); });
   $('#spDev').addEventListener('change', e => { if (e.target.value) act(() => api('/me/player', { method: 'PUT', body: { device_ids: [e.target.value], play: !!player?.is_playing } }), 900); });
-  $('#spTabPl').addEventListener('click', () => { view = 'playlists'; store.set('tt.sp.view', view); render(); loadList(); });
-  $('#spTabSearch').addEventListener('click', () => { view = 'search'; store.set('tt.sp.view', view); render(); loadList(); $('#spQ').focus(); });
+  const setView = v => { view = v; opened = null; store.set('tt.sp.view', view); render(); loadList(); };
+  $('#spTabPin').addEventListener('click', () => setView('pinned'));
+  $('#spTabPl').addEventListener('click', () => setView('playlists'));
+  $('#spTabSearch').addEventListener('click', () => { setView('search'); $('#spQ').focus(); });
+  $('#spBackBtn').addEventListener('click', () => { opened = null; render(); loadList(); });
   let qT = null;
   $('#spQ').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(loadList, 450); });
-  $('#spList').addEventListener('click', e => { const b = e.target.closest('[data-spplay]'); if (b) playUri(b.dataset.spplay); });
+  $('#spList').addEventListener('click', e => {
+    const o = e.target.closest('[data-spopen]');
+    if (o) { opened = { uri: o.dataset.spopen, name: o.dataset.spname }; render(); loadList(); $('#spList').scrollTop = 0; return; }
+    const p = e.target.closest('[data-sppin]');
+    if (p) { try { togglePin(JSON.parse(p.dataset.sppin)); } catch {} return; }
+    const b = e.target.closest('[data-spplay]');
+    if (b) playUri(b.dataset.spplay, b.dataset.spctx);
+  });
   $('#spToPlayers').addEventListener('click', () => {
     const uri = player?.context?.uri || player?.item?.uri;
     const m = uri && uri.match(/^spotify:(playlist|album|track|episode|show|artist):([A-Za-z0-9]+)$/);
@@ -215,13 +283,16 @@
   TT.spotify = {
     connected: () => !!tok,
     sceneInfo: () => {
-      const uri = player?.is_playing ? (player?.context?.uri || player?.item?.uri) : null;
+      if (!player?.is_playing) return null;
+      const uri = player.context?.uri || player.item?.uri;
       if (!uri) return null;
       const name = names[uri] || (player.context?.uri ? 'Spotify playlist' : player.item?.name) || 'Spotify';
       store.set('tt.sp.names', Object.fromEntries(Object.entries({ ...names, [uri]: name }).slice(-200)));
-      return { uri, name };
+      // Pinned songs pick a specific song: remember it so the scene starts on that song.
+      const song = player.item?.uri && pins.some(p => p.uri === player.item.uri) ? player.item.uri : null;
+      return song ? { uri: song, ctx: player.context?.uri || undefined, name: player.item.name } : { uri, name };
     },
-    play: uri => { if (tok && /^spotify:[a-z]+:[A-Za-z0-9]+$/.test(uri)) playUri(uri); },
+    play: (uri, ctx) => { if (tok && OK.test(uri)) playUri(uri, ctx); },
     stop: fade => { if (tok && player?.is_playing) act(() => fadeOut(fade), 200); },
   };
 
