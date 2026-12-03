@@ -186,7 +186,7 @@
       }
       case 'amb.vol': if (s.ambience[c.id]) s.ambience[c.id].vol = clamp(c.vol); f = 0.3; break;
       case 'amb.stopAll': s.ambience = {}; break;
-      case 'all.stop': s.music = null; s.ambience = {}; break;
+      case 'all.stop': s.music = null; s.ambience = {}; TT.spotify?.stop(f); break;
       case 'sfx': {
         const it = INDEX.get(c.id); if (!it) return;
         const msg = { t: 'sfx', url: it.url, name: s.showNames ? it.name : null, vol: clamp(c.vol, 1), at: now };
@@ -204,7 +204,7 @@
       }
       case 'scene.save': {
         const name = String(c.name || '').trim().slice(0, 40); if (!name) return;
-        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })) };
+        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })), spotify: TT.spotify?.sceneInfo() || null };
         const i = scenes.findIndex(x => x.name === name);
         if (i >= 0) scenes[i] = sc; else scenes.push(sc);
         store.set(scenesKey(), scenes); renderScenes(); return;
@@ -224,7 +224,9 @@
           pushToAll(ai.id);
           amb[ai.id] = s.ambience[ai.id] ? { ...s.ambience[ai.id], vol: clamp(a.vol) } : { id: ai.id, name: ai.name, url: ai.url, vol: clamp(a.vol, 0.6) };
         }
-        s.ambience = amb; break;
+        s.ambience = amb;
+        if (sc.spotify) TT.spotify?.play(sc.spotify.uri);
+        break;
       }
       default: return;
     }
@@ -299,7 +301,7 @@
 
   function renderScenes() {
     $('#scenes').innerHTML = scenes.map(s => {
-      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null].filter(Boolean).join(' + ') || 'silence';
+      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null, s.spotify ? 'Spotify' : null].filter(Boolean).join(' + ') || 'silence';
       return `<div class="scene"><button data-scene="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="muted small">· ${esc(bits)}</span></button><button class="icon ghost" data-scenedel="${esc(s.name)}" title="Delete scene" aria-label="Delete ${esc(s.name)}">✕</button></div>`;
     }).join('') || '<div class="empty">No scenes saved yet.</div>';
   }
