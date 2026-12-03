@@ -334,15 +334,27 @@
   });
 
   // ---------- SRD (Open5e) ----------
-  async function o5(path, signal) {
-    const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 15000);
-    signal?.addEventListener('abort', () => c.abort());
-    try {
-      const r = await fetch(O5 + path, { signal: c.signal });
-      if (!r.ok) throw new Error('Open5e returned ' + r.status);
-      return await r.json();
-    } finally { clearTimeout(t); }
+  // Open5e can be slow on searches it hasn't cached, so wait up to 30 s and retry once before giving up.
+  async function o5(path, signal, wait = 30000) {
+    for (let attempt = 0; ; attempt++) {
+      const c = new AbortController();
+      let timedOut = false;
+      const t = setTimeout(() => { timedOut = true; c.abort(); }, wait);
+      const stop = () => c.abort();
+      signal?.addEventListener('abort', stop);
+      try {
+        const r = await fetch(O5 + path, { signal: c.signal });
+        if (r.status >= 500 && attempt === 0) continue;
+        if (!r.ok) throw new Error('Open5e returned an error (' + r.status + ')');
+        return await r.json();
+      } catch (e) {
+        if (signal?.aborted) throw new Error('stopped');
+        if (attempt === 0 && (timedOut || e instanceof TypeError)) continue;
+        if (timedOut) throw new Error('Open5e (the free rules database) didn’t answer in time. It may be busy; try again in a minute.');
+        if (e instanceof TypeError) throw new Error('couldn’t reach Open5e (the free rules database). Check your connection and try again.');
+        throw e;
+      } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
+    }
   }
   const docKey = d => typeof d === 'string' ? d.replace(/\/$/, '').split('/').pop() : d?.key || null;
   const docName = d => typeof d === 'string' ? (d.includes('2024') ? 'SRD 5.2 (2024)' : d.includes('srd') ? 'SRD 5.1 (2014)' : d) : (d?.display_name || d?.name || '');
@@ -355,11 +367,14 @@
     const docs = srdOnly() ? '&document__key__in=' + SRD_DOCS.join(',') : '';
     const ep = TYPES[String(type || '').toLowerCase()];
     let results = [];
-    if (ep) {
-      const j = await o5(`${ep}/?name__icontains=${encodeURIComponent(query)}&limit=10${docs}`, signal);
-      results = (j.results || []).map(x => ({ name: x.name, type: ep, source: docName(x.document), ref: `${ep}/${x.key}`,
-        detail: ep === 'creatures' ? `CR ${x.challenge_rating}` : ep === 'spells' ? (x.level ? `level ${x.level}` : 'cantrip') : (x.rarity?.name || x.category?.name || '') }));
-    }
+    // Name matches are quick, so check every category at once; slow full-text search is only the fallback.
+    const eps = ep ? [ep] : ['spells', 'creatures', 'magicitems', 'items', 'rules'];
+    const byName = await Promise.allSettled(eps.map(e => o5(`${e}/?name__icontains=${encodeURIComponent(query)}&limit=10${docs}&fields=key,name,challenge_rating,level,rarity,category,document`, signal, 20000)
+      .then(j => (j.results || []).filter(x => docOk(x.document)).map(x => ({ name: x.name, type: e, source: docName(x.document), ref: `${e}/${x.key}`,
+        detail: e === 'creatures' ? `CR ${x.challenge_rating}` : e === 'spells' ? (x.level ? `level ${x.level}` : 'cantrip') : (x.rarity?.name || x.category?.name || '') })))));
+    results = byName.flatMap(r => r.status === 'fulfilled' ? r.value : []);
+    if (signal?.aborted) throw new Error('stopped');
+    if (!results.length && byName.every(r => r.status === 'rejected')) throw byName[0].reason;
     if (!results.length) {
       const j = await o5(`search/?query=${encodeURIComponent(query)}&limit=25`, signal);
       results = (j.results || []).filter(r => docOk(r.document) && r.route && r.object_pk).map(r => ({
@@ -370,8 +385,9 @@
     }
     // exact name matches first
     const ql = query.toLowerCase();
-    results.sort((a, b) => (b.name?.toLowerCase() === ql) - (a.name?.toLowerCase() === ql));
-    return results.slice(0, 8);
+    const rank = x => (x.name?.toLowerCase() === ql ? 4 : 0) + (x.name?.toLowerCase().startsWith(ql) ? 2 : 0) + (/2024/.test(x.source) ? 1 : 0);
+    results.sort((a, b) => rank(b) - rank(a));
+    return results.slice(0, 10);
   }
 
   const T = s => String(s ?? '').trim();
@@ -690,7 +706,8 @@ ${index || '(none yet)'}`;
       t.remove();
       if (!r.length) { addMsg('bot', `<p>Nothing found for “${esc(text)}”${srdOnly() ? ' in the free SRD. Content from books like Xanathar’s or Tasha’s isn’t in it.' : '.'}</p>${ddbLink(text)}`, true); return; }
       const exact = r.filter(x => x.name.toLowerCase() === text.toLowerCase());
-      if (exact.length === 1 || r.length === 1) { await showEntry((exact[0] || r[0]).ref); return; }
+      // the same thing in both rule sets (2014 and 2024) still counts as one match: show the 2024 version
+      if (exact.length >= 1 && new Set(exact.map(x => x.type)).size === 1 && exact.length <= 2 || r.length === 1) { await showEntry((exact[0] || r[0]).ref); return; }
       addMsg('bot', `<p>Pick one:</p>` + r.map(x => `<p><button type="button" class="small" data-look="${esc(x.ref)}">${esc(x.name)}</button> <span class="muted small">${esc([x.type, x.detail, x.source].filter(Boolean).join(' · '))}</span></p>`).join('') + ddbLink(text), true);
     } catch (e) { t.remove(); addMsg('err', 'Lookup failed: ' + e.message); }
   }
@@ -804,6 +821,110 @@ ${index || '(none yet)'}`;
     sc.onload = () => res(window[name]); sc.onerror = () => rej(new Error('couldn’t load the ' + name + ' reader'));
     document.head.appendChild(sc);
   });
+
+  // PDF reader (Mozilla pdf.js). It's an ES module, so fetch it with an integrity check and import it from a blob.
+  const PDFJS = {
+    main: ['https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', 'sha384-6MTG6VynDVMfHzijur0VKc9BdrA6HaXHZd+pK6iGWh2acDj3CibR0CRwHizMoy1N'],
+    worker: ['https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs', 'sha384-/+r9qqXFj/8aZJ0d2yiuf6sqAR9T1UyN6NdZoI8cMvzccicdUNx62wDS8JsPedce'],
+  };
+  let pdfjsP = null;
+  function pdfjs() {
+    return pdfjsP ||= (async () => {
+      const blobUrl = async ([url, integrity]) => {
+        const r = await fetch(url, { integrity, mode: 'cors', credentials: 'omit' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
+      };
+      const [main, worker] = await Promise.all([blobUrl(PDFJS.main), blobUrl(PDFJS.worker)]);
+      const m = await import(main);
+      m.GlobalWorkerOptions.workerSrc = worker;
+      return m;
+    })().catch(e => { pdfjsP = null; throw new Error('couldn’t load the PDF reader (' + e.message + ')'); });
+  }
+
+  // PDF → Markdown. PDFs have no real headings, so bigger text becomes #/##/### and wrapped lines are rejoined.
+  async function pdfToMd(buf, onPage) {
+    const P = await pdfjs();
+    const doc = await P.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, enableXfa: false, disableFontFace: true }).promise;
+    const pages = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      onPage?.(n, doc.numPages);
+      const page = await doc.getPage(n);
+      const tc = await page.getTextContent();
+      const lines = []; let cur = null;
+      for (const it of tc.items) {
+        if (typeof it.str !== 'string') continue;
+        const size = Math.round(Math.hypot(it.transform[2], it.transform[3]) * 10) / 10 || it.height || 0;
+        const y = it.transform[5];
+        if (!cur || (it.str.trim() && Math.abs(y - cur.y) > Math.max(2, (cur.size || size) * 0.5))) {
+          if (cur && cur.text.trim()) lines.push(cur);
+          cur = { text: '', y, size: 0, chars: 0, x: null };
+        }
+        if (it.str.trim()) {
+          if (cur.text && !/\s$/.test(cur.text) && !/^\s/.test(it.str) && it.transform[4] - (cur.endX ?? 0) > size * 0.15) cur.text += ' ';
+          if (cur.x == null) cur.x = it.transform[4];
+          cur.text += it.str;
+          cur.size = Math.max(cur.size, size); cur.chars += it.str.length;
+          cur.endX = it.transform[4] + (it.width || 0);
+        }
+        if (it.hasEOL) { if (cur.text.trim()) lines.push(cur); cur = null; }
+      }
+      if (cur && cur.text.trim()) lines.push(cur);
+      lines.forEach(l => { l.text = l.text.replace(/\s+/g, ' ').trim(); });
+      pages.push(lines);
+      page.cleanup();
+    }
+    await (doc.loadingTask?.destroy?.() ?? doc.destroy?.());
+    const all = pages.flat();
+    if (all.reduce((a, l) => a + l.text.length, 0) < 30 * pages.length && all.length < 5) throw new Error('no text found. It may be a scanned PDF, which needs OCR first');
+
+    // drop running headers/footers and page numbers that repeat on most pages
+    const key = t => t.toLowerCase().replace(/\d+/g, '#');
+    if (pages.length >= 3) {
+      const count = new Map();
+      pages.forEach(ls => new Set([...ls.slice(0, 2), ...ls.slice(-2)].map(l => key(l.text))).forEach(k => count.set(k, (count.get(k) || 0) + 1)));
+      pages.forEach((ls, i) => { pages[i] = ls.filter((l, j) => !((j < 2 || j >= ls.length - 2) && (count.get(key(l.text)) >= pages.length * 0.5 || /^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i.test(l.text)))); });
+    }
+
+    // body size = the size most text is set in; clearly bigger, short lines are headings
+    const bySize = new Map();
+    pages.flat().forEach(l => bySize.set(l.size, (bySize.get(l.size) || 0) + l.chars));
+    const body = [...bySize].sort((a, b) => b[1] - a[1])[0]?.[0] || 10;
+    const isHead = l => l.size >= body * 1.15 && l.text.length <= 90 && !/[.,;:]$/.test(l.text) && /\p{L}/u.test(l.text);
+    const headSizes = [...new Set(pages.flat().filter(isHead).map(l => l.size))].sort((a, b) => b - a);
+    // sizes within 5% share a level; at most three levels
+    const levels = []; headSizes.forEach(sz => { if (!levels.length || levels[levels.length - 1] / sz > 1.05) levels.push(sz); });
+    const levelOf = sz => { let k = 0; while (k < levels.length - 1 && sz < levels[k] / 1.05) k++; return Math.min(k + 1, 3); };
+
+    const out = []; let para = '', prev = null;
+    const flush = () => { if (para) out.push(para); para = ''; };
+    const BULLET = /^[•●▪◦‣■□–-]\s+/;
+    for (const ls of pages) {
+      prev = null;
+      // where full lines end on this page: a line that stops well short of it ended on purpose (list item, short line)
+      const right = Math.max(0, ...ls.filter(l => !isHead(l)).map(l => l.endX || 0));
+      for (const l of ls) {
+        if (isHead(l)) {
+          flush();
+          const lvl = levelOf(l.size);
+          const last = out[out.length - 1];
+          // a heading broken over two lines
+          if (prev && isHead(prev) && levelOf(prev.size) === lvl && last?.startsWith('#'.repeat(lvl) + ' ') && Math.abs(prev.y - l.y) < l.size * 1.6) out[out.length - 1] = last + ' ' + l.text;
+          else out.push('#'.repeat(lvl) + ' ' + l.text);
+        } else {
+          const gap = prev ? prev.y - l.y : 0;
+          const shortPrev = prev && !isHead(prev) && right && (prev.endX || 0) < right - Math.max(l.size * 4, (right - (prev.x ?? 0)) * 0.2);
+          const newPara = !prev || isHead(prev) || gap < 0 || gap > Math.max(l.size, prev.size) * 1.65 || shortPrev || BULLET.test(l.text) || /^\d+[.)]\s/.test(l.text) && /[.!?:]$/.test(para);
+          if (newPara) { flush(); para = l.text.replace(BULLET, '- '); }
+          else if (/[A-Za-z]-$/.test(para) && /^[a-z]/.test(l.text)) para = para.slice(0, -1) + l.text;   // re-join hyphenated words
+          else para += ' ' + l.text;
+        }
+        prev = l;
+      }
+      flush();
+    }
+    return out.join('\n\n');
+  }
 
   // HTML (Google Docs, Word via mammoth, saved web pages) → Markdown
   function htmlToMd(html) {
@@ -948,11 +1069,12 @@ ${index || '(none yet)'}`;
     return out;
   }
 
-  const TEXT_EXT = /\.(md|markdown|txt|text)$/i, HTML_EXT = /\.html?$/i, DOCX_EXT = /\.docx$/i, ZIP_EXT = /\.zip$/i, JSON_EXT = /\.json$/i;
+  const TEXT_EXT = /\.(md|markdown|txt|text)$/i, HTML_EXT = /\.html?$/i, DOCX_EXT = /\.docx$/i, PDF_EXT = /\.pdf$/i, ZIP_EXT = /\.zip$/i, JSON_EXT = /\.json$/i;
   async function readDocs(fileList) {
     const docs = [], skipped = [];
     const add = (path, text) => { const c = cleanMd(text); if (c.text) docs.push({ path, name: baseName(path), text: c.text, tags: c.tags }); };
     const docx = async (path, buf) => { const m = await lib('mammoth'); const r = await m.convertToHtml({ arrayBuffer: buf }); add(path, htmlToMd(r.value)); };
+    const pdf = async (path, buf) => add(path, await pdfToMd(buf, (n, total) => { if (total > 3) $('#impStatus').textContent = `Reading ${baseName(path)}: page ${n} of ${total}…`; }));
     for (const f of fileList) {
       const path = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
       if (/(^|\/)\.|__MACOSX/.test(path)) continue;
@@ -960,6 +1082,7 @@ ${index || '(none yet)'}`;
         if (TEXT_EXT.test(path)) add(path, await f.text());
         else if (HTML_EXT.test(path)) add(path, htmlToMd(await f.text()));
         else if (DOCX_EXT.test(path)) await docx(path, await f.arrayBuffer());
+        else if (PDF_EXT.test(path)) await pdf(path, await f.arrayBuffer());
         else if (JSON_EXT.test(path)) {
           const data = JSON.parse(await f.text());
           const list = Array.isArray(data) ? data : data && data.notes;
@@ -974,9 +1097,10 @@ ${index || '(none yet)'}`;
             if (TEXT_EXT.test(e.name)) add(e.name, await e.async('string'));
             else if (HTML_EXT.test(e.name)) add(e.name, htmlToMd(await e.async('string')));
             else if (DOCX_EXT.test(e.name)) await docx(e.name, await e.async('arraybuffer'));
+            else if (PDF_EXT.test(e.name)) await pdf(e.name, await e.async('arraybuffer'));
           }
         }
-        else if (!/\.(png|jpe?g|gif|webp|svg|pdf|canvas|css|js)$/i.test(path)) skipped.push(path);
+        else if (!/\.(png|jpe?g|gif|webp|svg|canvas|css|js)$/i.test(path)) skipped.push(path);
       } catch (err) { skipped.push(path + ' (' + err.message + ')'); }
     }
     return { docs, skipped };
@@ -1032,7 +1156,7 @@ ${index || '(none yet)'}`;
       const { docs, skipped } = await readDocs(files);
       impDocs = impDocs.concat(docs);
       $('#impStatus').textContent = (docs.length ? `Read ${docs.length} document${docs.length === 1 ? '' : 's'}.` : 'No notes found in those files.')
-        + (skipped.length ? ` Skipped ${skipped.length}: ${skipped.slice(0, 4).join(', ')}${skipped.length > 4 ? '…' : ''}. PDFs aren’t supported; export them to Word or text first.` : '');
+        + (skipped.length ? ` Skipped ${skipped.length}: ${skipped.slice(0, 4).join(', ')}${skipped.length > 4 ? '…' : ''}.`.replace(/\.\.$/, '.') : '');
       buildItems();
     } catch (err) { $('#impStatus').textContent = 'Couldn’t read those files: ' + err.message; }
   }
