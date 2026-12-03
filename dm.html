@@ -122,7 +122,8 @@
           </div>
           <label class="row small muted">Volume <input type="range" id="spVol" min="0" max="100" step="1"></label>
           <label class="row small muted" style="gap:8px">Device <select id="spDev" style="flex:1"></select></label>
-          <div class="seg" role="group" aria-label="Browse"><button id="spTabPl" aria-pressed="true">My playlists</button><button id="spTabSearch" aria-pressed="false">Search</button></div>
+          <div class="seg" role="group" aria-label="Browse"><button id="spTabPin" aria-pressed="false">Pinned</button><button id="spTabPl" aria-pressed="true">Playlists</button><button id="spTabSearch" aria-pressed="false">Search</button></div>
+          <div class="hstack" id="spBack" hidden><button class="small" id="spBackBtn">← Back</button><b class="small" id="spOpenName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b></div>
           <input id="spQ" type="text" placeholder="Search Spotify" aria-label="Search Spotify" hidden>
           <div class="list sp-list" id="spList" style="margin-top:0"></div>
           <div class="hstack" style="justify-content:space-between"><button class="small" id="spToPlayers" title="Show what’s playing on players’ screens so they can play it on their own accounts">Show to players too</button><button class="ghost small" id="spLogout">Disconnect</button></div>
