@@ -225,7 +225,7 @@
           amb[ai.id] = s.ambience[ai.id] ? { ...s.ambience[ai.id], vol: clamp(a.vol) } : { id: ai.id, name: ai.name, url: ai.url, vol: clamp(a.vol, 0.6) };
         }
         s.ambience = amb;
-        if (sc.spotify) TT.spotify?.play(sc.spotify.uri);
+        if (sc.spotify) TT.spotify?.play(sc.spotify.uri, sc.spotify.ctx);
         break;
       }
       default: return;
