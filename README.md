@@ -32,12 +32,13 @@ The DM screen has a second tab for campaign notes and an assistant. Switching ta
 
 - **Notes:** NPCs, locations, factions, quests, lore, items and session recaps. Markdown works, and `[[Note Title]]` links one note to another (clicking a link to a note that doesn't exist yet creates it). Notes save automatically **in this browser only**, so use **Back up** now and then. **Restore** loads a backup on another device.
 - **Import…** brings in notes you've already written:
-  - Word (.docx), Markdown, plain text and HTML files.
+  - Word (.docx), PDF, Markdown, plain text and HTML files.
   - A whole folder, such as an Obsidian vault. Tags and `[[links]]` are kept.
   - A Notion export (.zip).
   - Google Docs: use File → Download → .docx, or copy and paste.
   - Text pasted from anywhere.
-  - Long documents are split into one note per heading, and categories are guessed from folder names and headings. You can check and change everything before it's saved. PDFs aren't supported, so export them to Word or text first.
+  - Long documents are split into one note per heading, and categories are guessed from folder names and headings. You can check and change everything before it's saved.
+  - PDFs: bigger text is treated as headings, and repeating page headers, footers and page numbers are removed. Scanned PDFs (pictures of pages) have no text to read, so run them through OCR first. Tables and multi-column layouts may come out in a slightly odd order, so check the preview.
 - **Look up (no AI, no key):** search the official 5e SRD (2014 and 2024 rules) for monsters, spells, items and rules, and get a formatted stat card. Data comes from [Open5e](https://open5e.com).
 - **Ask AI:** a Gemini assistant that searches your notes and the SRD to answer questions ("stat block for a bandit captain", "how does grappling work?", "what do my notes say about the Black Lantern?"). It can also write notes when you ask, and each change it makes has an Undo button.
   - Get a free API key at <https://aistudio.google.com/apikey> and paste it under ⚙. It's stored in this browser only and sent directly to Google.
