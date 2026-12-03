@@ -84,6 +84,7 @@
             <p><b>Pocket Bard in a browser tab or as a desktop app:</b> click “Share a tab, window or screen”. Pick its tab and switch on <i>Share tab audio</i>. On Windows you can share your entire screen with <i>Share system audio</i> to send everything you hear. Use Chrome or Edge.</p>
             <p><b>Pocket Bard on your phone:</b> connect the phone’s headphone output to your computer’s line-in (or use an audio interface), then pick that input above and click “Use input”.</p>
             <p>Turn “Hear it here” off, or mute the app on your own device, if you hear it twice.</p>
+            <p>Don’t share Spotify this way: its terms don’t allow streaming it to other people. Use the Spotify panel below instead.</p>
           </details>
         </div>
         <div class="stack" id="liveOn" hidden>
@@ -94,9 +95,42 @@
         <div class="err" id="liveErr" role="alert"></div>
       </section>
 
-      <section class="panel">
-        <h2>Spotify for players</h2>
-        <p class="muted small" style="margin:6px 0 0">Spotify’s rules don’t allow rebroadcasting its music, so each player plays this on their own account. It won’t be perfectly in sync.</p>
+      <section class="panel" id="spPanel">
+        <h2>Spotify <button class="icon ghost" id="spGear" title="Spotify setup" aria-label="Spotify setup" aria-expanded="false">⚙</button></h2>
+        <div class="settings" id="spSetup" hidden>
+          <p class="small"><b>One-time setup (needs Spotify Premium):</b></p>
+          <ol class="small sp-steps">
+            <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, log in, and click <b>Create app</b>. Any name works, such as “DM Table”.</li>
+            <li>Under <b>Redirect URIs</b>, add exactly:<br><code id="spRedirect"></code> <button type="button" class="small" id="spCopyUri">Copy</button></li>
+            <li>Tick <b>Web API</b>, save, then copy the <b>Client ID</b> and paste it here.</li>
+          </ol>
+          <div class="hstack"><input id="spClient" type="text" placeholder="Client ID" autocomplete="off" spellcheck="false" style="flex:1" aria-label="Spotify Client ID"><button class="small" id="spSave">Save &amp; connect</button></div>
+          <p class="muted small">Your Client ID and sign-in stay in this browser. DM Table can only control playback and read your playlists.</p>
+        </div>
+        <div id="spConnect" class="stack">
+          <p class="muted small" style="margin:0">Control your own Spotify from here. It plays wherever your Spotify is open (computer, phone or speaker).</p>
+          <button class="primary" id="spLogin">Connect Spotify</button>
+        </div>
+        <div id="spMain" class="stack" hidden>
+          <div class="sp-now"><img id="spArt" alt="" hidden><div style="min-width:0"><b id="spTitle">Nothing playing</b><div class="muted small" id="spSub"></div></div></div>
+          <div class="hstack">
+            <button class="icon" id="spPrev" aria-label="Previous">⏮</button>
+            <button class="icon" id="spPP" aria-label="Play">▶</button>
+            <button class="icon" id="spNext" aria-label="Next">⏭</button>
+            <button class="small" id="spShuf" aria-pressed="false">Shuffle</button>
+            <button class="small" id="spFade" title="Fade out and pause">Fade out</button>
+          </div>
+          <label class="row small muted">Volume <input type="range" id="spVol" min="0" max="100" step="1"></label>
+          <label class="row small muted" style="gap:8px">Device <select id="spDev" style="flex:1"></select></label>
+          <div class="seg" role="group" aria-label="Browse"><button id="spTabPl" aria-pressed="true">My playlists</button><button id="spTabSearch" aria-pressed="false">Search</button></div>
+          <input id="spQ" type="text" placeholder="Search Spotify" aria-label="Search Spotify" hidden>
+          <div class="list sp-list" id="spList" style="margin-top:0"></div>
+          <div class="hstack" style="justify-content:space-between"><button class="small" id="spToPlayers" title="Show what’s playing on players’ screens so they can play it on their own accounts">Show to players too</button><button class="ghost small" id="spLogout">Disconnect</button></div>
+        </div>
+        <div class="err" id="spErr" role="alert"></div>
+        <hr class="sep">
+        <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">For players</h3>
+        <p class="muted small" style="margin:6px 0 0">Spotify’s rules don’t allow streaming it to other people, so players play this link on their own accounts. It won’t be perfectly in sync.</p>
         <form class="hstack" id="spotForm" style="margin-top:10px">
           <input id="spotUrl" type="text" placeholder="Paste a Spotify playlist, album or track link" style="flex:1" aria-label="Spotify link">
           <button type="submit">Send</button>
@@ -287,5 +321,6 @@
 <script src="common.js"></script>
 <script src="dm.js"></script>
 <script src="notes.js"></script>
+<script src="spotify.js"></script>
 </body>
 </html>
