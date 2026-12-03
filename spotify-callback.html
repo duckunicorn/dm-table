@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connecting Spotify…</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="landing" style="text-align:center">
+  <h1 style="font-size:28px">Connecting Spotify…</h1>
+  <p class="muted" id="msg">You can close this window if it doesn’t close by itself.</p>
+</main>
+<script>
+{
+  // Spotify sends you back here after you approve. Hand the result to the DM screen, then close.
+  const p = new URLSearchParams(location.search);
+  const result = { code: p.get('code'), state: p.get('state'), error: p.get('error'), at: Date.now() };
+  try { localStorage.setItem('tt.sp.callback', JSON.stringify(result)); } catch {}
+  if (window.opener && !window.opener.closed) {
+    try { window.opener.postMessage({ type: 'tt-spotify', ...result }, location.origin); } catch {}
+    setTimeout(() => window.close(), 300);
+  } else {
+    location.replace('dm.html');
+  }
+}
+</script>
+</body>
+</html>
