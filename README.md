@@ -54,7 +54,15 @@ The DM screen has a second tab for campaign notes and an assistant. Switching ta
 
 ## Spotify
 
-Spotify's terms only allow personal use and don't allow rebroadcasting, so DM Table doesn't stream Spotify audio. Use **Spotify for players** instead: paste a playlist, album or track link and it appears on every player's screen to play on their own account. It won't be perfectly in sync. You can still play Spotify on your own speakers for an in-person game.
+**Control your own Spotify from the DM screen** (needs Spotify Premium):
+
+1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), log in and click **Create app**. Any name works.
+2. Under **Redirect URIs** add `https://duckunicorn.github.io/dm-table/spotify-callback.html` (the ⚙ in the Spotify panel shows the exact address to copy).
+3. Tick **Web API**, save, and paste the app's **Client ID** into the Spotify panel. Click **Connect Spotify**.
+
+Then you can play, pause, skip, shuffle, change volume, fade out, switch which device is playing (computer, phone, speaker), browse your playlists and search Spotify. Saved scenes remember the Spotify playlist that was playing and start it again, and **Stop all** fades Spotify out too. Your Client ID and sign-in stay in your browser. Apps in Spotify's development mode work for up to 5 Spotify accounts you add under **User Management**; your own account works automatically.
+
+Spotify's terms don't allow rebroadcasting, so DM Table doesn't stream Spotify audio to players. For remote players, use **For players** (or **Show to players too**): the playlist, album or track link appears on every player's screen to play on their own account. It won't be perfectly in sync. For an in-person game, just play Spotify on your speakers.
 
 ## Adding sounds: two ways
 
