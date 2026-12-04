@@ -47,11 +47,12 @@
   const freshState = () => ({ music: null, ambience: {}, master: 1, showNames: true, banner: null });
   let state = store.get('tt.state.' + code, null) || freshState();
   if (state.live) state.live.on = false; // a live share never survives a reload
+  state.rec = { ask: !!state.rec?.ask, on: false };  // neither does a recording
   // Scenes belong to a campaign. Move any older, shared scene list into the first campaign.
   const scenesKey = () => 'tt.scenes.' + TT.campaigns.current().id;
   { const legacy = store.get('tt.scenes', null); if (legacy) { const k = 'tt.scenes.' + TT.campaigns.list()[0].id; if (!store.get(k, null)) store.set(k, legacy); store.del('tt.scenes'); } }
   let scenes = store.get(scenesKey(), []);
-  window.addEventListener('campaignchange', () => { scenes = store.get(scenesKey(), []); renderScenes(); });
+  window.addEventListener('campaignchange', () => { scenes = store.get(scenesKey(), []); renderScenes(); cuesOff(); cues = store.get(cuesKey(), []); renderCues(); });
   let fade = store.get('tt.fade', 2), sfxVol = store.get('tt.sfxVol', 1), q = '', sq = '';
   const durations = new Map();
 
@@ -65,10 +66,12 @@
   $('#fade').value = fade; $('#fadeLbl').textContent = fade + 's';
   $('#sfxVol').value = sfxVol;
   $('#hear').checked = store.get('tt.hear', true);
-  engine.setEnabled($('#hear').checked);
+  // While recording, the table's sound keeps playing (so it's captured) even if you don't want to hear it.
+  const applyHear = () => { const h = $('#hear').checked; engine.setEnabled(h || !!TT.rec?.active?.()); engine.setSpeakers(h); };
+  applyHear();
 
   // Browsers need one click before audio can start on this page.
-  const unlockOnce = () => { if ($('#hear').checked && !engine.ready) engine.unlock(); };
+  const unlockOnce = () => { if (($('#hear').checked || TT.rec?.active?.()) && !engine.ready) engine.unlock(); };
   document.addEventListener('pointerdown', unlockOnce);
   document.addEventListener('keydown', unlockOnce);
 
@@ -89,6 +92,17 @@
     setStatus();
     p.on('open', () => { hostTries = 0; setStatus(); });
     p.on('connection', onConn);
+    // Players' microphones (for recording) arrive as calls.
+    p.on('call', call => {
+      const pl = conns.get(call.peer);
+      if (!pl || !call.metadata?.mic) { call.close(); return; }
+      try { pl.mic?.close(); } catch {}
+      pl.mic = call;
+      call.answer();
+      call.on('stream', st => { pl.micStream = st; renderPlayers(); hooks.emit('mic', pl, st); });
+      call.on('close', () => { if (pl.mic === call) { pl.mic = null; pl.micStream = null; renderPlayers(); hooks.emit('mic', pl, null); } });
+      call.on('error', () => {});
+    });
     p.on('disconnected', () => { setStatus(); setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 1500); });
     p.on('close', setStatus);
     p.on('error', e => {
@@ -109,11 +123,18 @@
       conns.set(c.peer, pl);
       c.send({ t: 'state', state: playerView(state), fade: 1.5 });
       renderPlayers();
+      hooks.emit('join', pl);
       pushLocal(pl, lib.sfx.filter(x => x.local).map(x => x.id));
       if (liveStream) callPlayer(pl);
     });
     c.on('data', d => onData(c, d));
-    c.on('close', () => { const pl = conns.get(c.peer); try { pl?.call?.close(); } catch {} conns.delete(c.peer); renderPlayers(); });
+    c.on('close', () => {
+      const pl = conns.get(c.peer); if (!pl) return;
+      try { pl.call?.close(); } catch {} try { pl.mic?.close(); } catch {}
+      conns.delete(c.peer); renderPlayers();
+      if (pl.micStream) { pl.micStream = null; hooks.emit('mic', pl, null); }
+      hooks.emit('leave', pl);
+    });
     c.on('error', () => {});
   }
 
@@ -123,7 +144,25 @@
     if (d.t === 'ping') c.send({ t: 'pong', t0: d.t0, s: Date.now() });
     else if (d.t === 'ready' && pl) { pl.ready = !!d.v; renderPlayers(); }
     else if (d.t === 'need' && pl) pushLocal(pl, [d.id]);
+    else if (pl) hooks.emit('data:' + d.t, pl, d);
   }
+
+  // ---------- what the other DM modules (handouts, recording) use ----------
+  const hooks = {
+    m: new Map(),
+    on(ev, fn) { if (!this.m.has(ev)) this.m.set(ev, []); this.m.get(ev).push(fn); },
+    emit(ev, ...a) { for (const fn of this.m.get(ev) || []) { try { fn(...a); } catch (e) { console.error(e); } } },
+  };
+  TT.dm = {
+    on: (ev, fn) => hooks.on(ev, fn),
+    players: () => [...conns.values()],
+    send: (pl, m) => { if (pl?.c?.open) pl.c.send(m); },
+    broadcast: m => broadcast(m),
+    engine,
+    liveStream: () => liveStream,
+    setRec: rec => { state.rec = { ...state.rec, ...rec }; emitState(0.3); applyHear(); },
+    refreshPlayers: () => renderPlayers(),
+  };
 
   // Stream device-only sounds to a player, one file at a time.
   async function pushLocal(pl, ids) {
@@ -185,8 +224,8 @@
         break;
       }
       case 'amb.vol': if (s.ambience[c.id]) s.ambience[c.id].vol = clamp(c.vol); f = 0.3; break;
-      case 'amb.stopAll': s.ambience = {}; break;
-      case 'all.stop': s.music = null; s.ambience = {}; TT.spotify?.stop(f); break;
+      case 'amb.stopAll': s.ambience = {}; cuesOff(); break;
+      case 'all.stop': s.music = null; s.ambience = {}; cuesOff(); TT.spotify?.stop(f); break;
       case 'sfx': {
         const it = INDEX.get(c.id); if (!it) return;
         const msg = { t: 'sfx', url: it.url, name: s.showNames ? it.name : null, vol: clamp(c.vol, 1), at: now };
@@ -204,7 +243,7 @@
       }
       case 'scene.save': {
         const name = String(c.name || '').trim().slice(0, 40); if (!name) return;
-        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })), spotify: TT.spotify?.sceneInfo() || null };
+        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })), cues: cues.filter(x => x.on).map(x => x.id), spotify: TT.spotify?.sceneInfo() || null };
         const i = scenes.findIndex(x => x.name === name);
         if (i >= 0) scenes[i] = sc; else scenes.push(sc);
         store.set(scenesKey(), scenes); renderScenes(); return;
@@ -225,6 +264,7 @@
           amb[ai.id] = s.ambience[ai.id] ? { ...s.ambience[ai.id], vol: clamp(a.vol) } : { id: ai.id, name: ai.name, url: ai.url, vol: clamp(a.vol, 0.6) };
         }
         s.ambience = amb;
+        cues.forEach(x => { x.on = (sc.cues || []).includes(x.id); }); saveCues(); scheduleCues(); renderCues();
         if (sc.spotify) TT.spotify?.play(sc.spotify.uri, sc.spotify.ctx);
         break;
       }
@@ -301,7 +341,7 @@
 
   function renderScenes() {
     $('#scenes').innerHTML = scenes.map(s => {
-      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null, s.spotify ? 'Spotify' : null].filter(Boolean).join(' + ') || 'silence';
+      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null, s.cues?.length ? s.cues.length + ' random' : null, s.spotify ? 'Spotify' : null].filter(Boolean).join(' + ') || 'silence';
       return `<div class="scene"><button data-scene="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="muted small">· ${esc(bits)}</span></button><button class="icon ghost" data-scenedel="${esc(s.name)}" title="Delete scene" aria-label="Delete ${esc(s.name)}">✕</button></div>`;
     }).join('') || '<div class="empty">No scenes saved yet.</div>';
   }
@@ -309,7 +349,7 @@
   function renderPlayers() {
     setStatus();
     const ps = [...conns.values()];
-    $('#players').innerHTML = ps.map(p => `<li><span class="dot${p.ready ? ' on' : ''}"></span>${esc(p.name)}${p.ready ? '' : ' <span class="muted small">· sound not on yet</span>'}</li>`).join('')
+    $('#players').innerHTML = ps.map(p => `<li><span class="dot${p.ready ? ' on' : ''}"></span>${esc(p.name)}${p.micStream ? ' <span class="muted small" title="Sharing their microphone for the recording">· 🎙 mic</span>' : ''}${p.ready ? '' : ' <span class="muted small">· sound not on yet</span>'}</li>`).join('')
       || '<li class="empty">No one has joined. Share the code or the link.</li>';
   }
 
@@ -348,7 +388,7 @@
   $('#hear').addEventListener('change', async e => {
     store.set('tt.hear', e.target.checked);
     if (e.target.checked) await engine.unlock();
-    engine.setEnabled(e.target.checked);
+    applyHear();
   });
   $('#refresh').addEventListener('click', async () => { await loadRepoLib(); toast('Library reloaded'); });
   $('#q').addEventListener('input', e => { q = e.target.value; renderLists(); });
@@ -491,13 +531,73 @@
   document.addEventListener('keydown', e => {
     const tag = e.target.tagName;
     if ((tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.body.dataset.tab === 'notes' || document.body.classList.contains('dlg-open')) return; // shortcuts only on the soundboard tab
+    if ((document.body.dataset.tab || 'sound') !== 'sound' || document.body.classList.contains('dlg-open')) return; // shortcuts only on the soundboard tab
     const i = '1234567890'.indexOf(e.key);
     if (i >= 0) {
       const btn = $('#sfxGrid').querySelectorAll('[data-sfx]')[i];
       if (btn) { e.preventDefault(); fireSfx(btn.dataset.sfx, btn); }
     } else if (e.key === ' ' && tag !== 'BUTTON') { e.preventDefault(); togglePause(); }
     else if (e.key === 'Escape') cmd({ type: 'all.stop' });
+  });
+
+  // ---------- random sounds: effects that play now and then (thunder, howls, creaks) ----------
+  const cuesKey = () => 'tt.cues.' + TT.campaigns.current().id;
+  let cues = store.get(cuesKey(), []);   // { id, sfx, min, max, vol, on }
+  const cueTimers = new Map();
+  const saveCues = () => store.set(cuesKey(), cues);
+  function scheduleCues() {
+    for (const [id, t] of cueTimers) if (!cues.some(x => x.id === id && x.on)) { clearTimeout(t); cueTimers.delete(id); }
+    for (const x of cues) if (x.on && !cueTimers.has(x.id)) planCue(x, true);
+  }
+  function planCue(x, first) {
+    const min = Math.max(3, Number(x.min) || 20), max = Math.max(min, Number(x.max) || 90);
+    let wait = min + Math.random() * (max - min);
+    if (first) wait *= 0.5;   // the first one comes a bit sooner
+    cueTimers.set(x.id, setTimeout(() => {
+      cueTimers.delete(x.id);
+      const live = cues.find(y => y.id === x.id);
+      if (!live?.on) return;
+      // a little variation so repeats don't sound canned
+      if (INDEX.get(live.sfx)) cmd({ type: 'sfx', id: live.sfx, vol: clamp((live.vol ?? 0.8) * (0.75 + Math.random() * 0.35)) });
+      planCue(live, false);
+      renderCues();
+    }, wait * 1000));
+  }
+  function cuesOff() { cues.forEach(x => { x.on = false; }); saveCues(); scheduleCues(); renderCues(); }
+  function renderCues() {
+    const box = $('#cueList'); if (!box) return;
+    const opts = sel => lib.sfx.map(it => `<option value="${esc(it.id)}"${it.id === sel ? ' selected' : ''}>${esc(it.name)}</option>`).join('');
+    box.innerHTML = cues.map(x => {
+      const it = INDEX.get(x.sfx);
+      return `<div class="cue${x.on ? ' on' : ''}">
+        <button class="item" data-cue="${esc(x.id)}" title="${x.on ? 'Stop' : 'Start'}"><span class="dot${x.on ? ' live' : ''}"></span><span class="nm">${esc(it ? it.name : 'Missing sound')}</span></button>
+        <span class="cue-set small muted">Every <input type="number" min="3" max="3600" value="${x.min}" data-cuemin="${esc(x.id)}" aria-label="Shortest wait in seconds">–<input type="number" min="3" max="3600" value="${x.max}" data-cuemax="${esc(x.id)}" aria-label="Longest wait in seconds">s
+        <input type="range" min="0" max="1" step="0.01" value="${x.vol ?? 0.8}" data-cuevol="${esc(x.id)}" aria-label="Volume"></span>
+        <button class="icon ghost" data-cuedel="${esc(x.id)}" aria-label="Remove">✕</button></div>`;
+    }).join('');
+    $('#cueAddSel').innerHTML = lib.sfx.length ? opts() : '<option value="">Add sound effects first</option>';
+  }
+  $('#cueAdd').addEventListener('submit', e => {
+    e.preventDefault();
+    const sfx = $('#cueAddSel').value; if (!sfx) return;
+    const x = { id: uid(), sfx, min: 20, max: 90, vol: 0.8, on: true };
+    cues.push(x); saveCues(); scheduleCues(); renderCues();
+  });
+  $('#cueList').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.cue) { const x = cues.find(y => y.id === b.dataset.cue); if (x) { x.on = !x.on; saveCues(); scheduleCues(); renderCues(); } }
+    else if (b.dataset.cuedel) { cues = cues.filter(y => y.id !== b.dataset.cuedel); saveCues(); scheduleCues(); renderCues(); }
+  });
+  $('#cueList').addEventListener('change', e => {
+    const d = e.target.dataset, id = d.cuemin || d.cuemax || d.cuevol; if (!id) return;
+    const x = cues.find(y => y.id === id); if (!x) return;
+    if (d.cuemin) x.min = Math.max(3, Number(e.target.value) || 20);
+    if (d.cuemax) x.max = Math.max(3, Number(e.target.value) || 90);
+    if (d.cuevol) x.vol = clamp(e.target.value, 0.8);
+    const swap = x.max < x.min;
+    if (swap) [x.min, x.max] = [x.max, x.min];
+    saveCues();
+    if (swap) setTimeout(renderCues);   // not while the field is still being edited
   });
 
   // ---------- adding sounds from this device ----------
@@ -524,7 +624,7 @@
       localLib.push({ id, cat, name: rec.name, size: f.size });
       added++;
     }
-    rebuild(); renderLists();
+    rebuild(); renderLists(); renderCues();
     $('#upMsg').textContent = `Added ${added} sound${added === 1 ? '' : 's'} on this device.` + (big ? ` Skipped ${big} over 60 MB.` : '');
     for (const pl of conns.values()) pushLocal(pl, lib.sfx.filter(x => x.local).map(x => x.id));
   }
@@ -552,7 +652,7 @@
   // ---------- start ----------
   async function loadRepoLib() {
     try { repoLib = await (await fetch('sounds/library.json', { cache: 'no-cache' })).json(); } catch { repoLib = { music: [], ambience: [], sfx: [] }; }
-    rebuild(); renderLists(); renderNow();
+    rebuild(); renderLists(); renderNow(); renderCues();
   }
 
   (async () => {
@@ -564,7 +664,7 @@
       }
     } catch {}
     await loadRepoLib();
-    renderScenes(); renderPlayers(); renderToggles();
+    renderScenes(); renderPlayers(); renderToggles(); renderCues(); scheduleCues();
     engine.apply(state, 1);
     startHost();
   })();
