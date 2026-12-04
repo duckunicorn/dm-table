@@ -13,6 +13,7 @@
 <div class="player">
   <div class="top">
     <span class="pill"><span class="dot" id="conn"></span><span id="connTxt">Not joined yet</span></span>
+    <span class="pill rec-note" id="recNote" hidden title="The DM is recording this session"><span class="dot live"></span>Recording</span>
     <span class="pill">Table <span class="code" id="codeLbl">····</span></span>
   </div>
 
@@ -23,6 +24,22 @@
       <div class="now-sub" id="nowSub">The DM hasn't started any music yet.</div>
       <div class="chips" id="chips"></div>
       <div class="spot" id="spot" hidden></div>
+      <div class="ho-tray" id="hoTray" hidden></div>
+      <section class="mic-card panel" id="micCard" hidden>
+        <h2>Recording</h2>
+        <div id="micAsk" class="stack">
+          <p class="muted small" id="micIntro" style="margin:0"></p>
+          <label class="row small"><input type="checkbox" class="switch" id="micPhones"> I’m wearing headphones (better sound)</label>
+          <button class="primary" id="micShare">Share my mic</button>
+        </div>
+        <div id="micOn" class="stack" hidden>
+          <div class="hstack"><span id="micState" class="small" style="flex:1"></span><button class="small" id="micMute" aria-pressed="false">Mute</button><button class="small ghost" id="micStop">Stop sharing</button></div>
+          <div class="meter"><i id="micLvl"></i></div>
+          <p class="muted small" style="margin:0">Your browser also keeps a better-quality copy and sends it to the DM when the recording stops. Keep this page open until it says it arrived.</p>
+        </div>
+        <div class="err" id="micErr" role="alert"></div>
+        <div id="upBox" class="stack" hidden><span class="small" id="upProg"></span><div class="hstack" id="upList"></div></div>
+      </section>
     </div>
   </main>
 
@@ -52,6 +69,24 @@
     <div class="from">From the Dungeon Master</div>
     <div class="text" id="bannerText"></div>
     <button id="bannerClose">Close</button>
+  </div>
+</div>
+
+<div class="ho hidden" id="ho" role="dialog" aria-label="Handout from the DM">
+  <div class="ho-inner">
+    <div class="from">A handout from the Dungeon Master</div>
+    <div class="ho-img" id="hoImgWrap" title="Tap to zoom"><img id="hoImg" alt=""></div>
+    <div class="ho-cap" id="hoCap" hidden></div>
+    <div class="ho-text" id="hoText" hidden></div>
+    <button id="hoClose">Close</button>
+  </div>
+</div>
+
+<div class="banner msg hidden" id="msg" role="alertdialog" aria-live="assertive">
+  <div class="scroll-card" id="msgCard">
+    <div class="from" id="msgFrom">Message from the DM</div>
+    <div class="text" id="msgBody"></div>
+    <button id="msgOk">Got it</button>
   </div>
 </div>
 
