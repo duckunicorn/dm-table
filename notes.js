@@ -1366,5 +1366,30 @@ ${index || '(none yet)'}`;
   $('#npcBtn')?.addEventListener('click', () => { if (document.body.dataset.tab !== 'notes') TT.showTab('notes'); npcCard(''); });
 
   // ---------- for the other DM modules ----------
-  TT.notes = { search: searchNotes, byTitle, md };
+  TT.notes = {
+    search: searchNotes, byTitle, md,
+    // used by the recorder to save session recaps
+    async create({ title, cat = 'Other', body = '', tags = [] }) {
+      let t = String(title || 'Untitled').slice(0, 120), i = 2;
+      while (byTitle(t)) t = `${title} (${i++})`;
+      const note = { id: uid(), title: t, cat, tags, body, created: Date.now(), updated: Date.now() };
+      await saveNote(note); renderList();
+      return note;
+    },
+    open: id => { TT.showTab('notes'); open(id); },
+    campaignNotes: () => notes.map(n => ({ title: n.title, cat: n.cat, body: n.body })),
+  };
+  // A plain Gemini call (no tools) for other parts of the DM screen.
+  TT.ai = {
+    hasKey: () => !!key(),
+    async generate(body, signal) {
+      const model = store.get('tt.gModel', '') || 'models/gemini-flash-latest';
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/${model}:generateContent`, {
+        method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error?.message || 'HTTP ' + r.status), { status: r.status });
+      return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+    },
+  };
 }
