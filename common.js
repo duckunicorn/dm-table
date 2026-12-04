@@ -71,6 +71,9 @@ window.TT = (() => {
         this.spk.gain.value = this.speakers === false ? 0 : 1;
         this.out.connect(this.spk);
         this.spk.connect(this.ctx.destination);
+        // one bus per kind of sound, so a recording can keep them on separate tracks
+        this.bus = {};
+        for (const k of ['music', 'amb', 'sfx', 'live']) { this.bus[k] = this.ctx.createGain(); this.bus[k].connect(this.out); }
       }
       try { await this.ctx.resume(); } catch {}
       if (this.state) this.apply(this.state, 1.5);
@@ -81,10 +84,13 @@ window.TT = (() => {
     // Play through the speakers or not, while still playing (so a recording can capture it).
     setSpeakers(on) { this.speakers = on; if (this.spk) this.ramp(this.spk, on ? 1 : 0, 0.3); }
     // A live copy of everything this engine plays, for recording.
-    tap() {
+    // tap() is everything; tap('music' | 'amb' | 'sfx' | 'live') is one kind of sound, before the master volume.
+    tap(kind) {
       if (!this.ctx) return null;
-      if (!this.tapDest) { this.tapDest = this.ctx.createMediaStreamDestination(); this.out.connect(this.tapDest); }
-      return this.tapDest.stream;
+      this.taps = this.taps || {};
+      const k = kind || 'all';
+      if (!this.taps[k]) { this.taps[k] = this.ctx.createMediaStreamDestination(); (kind ? this.bus[kind] : this.out).connect(this.taps[k]); }
+      return this.taps[k].stream;
     }
 
     ramp(g, v, sec) {
@@ -94,7 +100,7 @@ window.TT = (() => {
       p.setValueAtTime(p.value, t);
       p.linearRampToValueAtTime(Math.max(0, v), t + Math.max(0.03, sec));
     }
-    node(url, loop) {
+    node(url, loop, kind) {
       const src = this.resolve(url);
       if (!src) return null;
       const el = new Audio();
@@ -102,7 +108,7 @@ window.TT = (() => {
       const g = this.ctx.createGain();
       g.gain.value = 0;
       this.ctx.createMediaElementSource(el).connect(g);
-      g.connect(this.out);
+      g.connect(this.bus[kind] || this.out);
       return { el, g, url };
     }
     drop(n, sec) {
@@ -129,7 +135,7 @@ window.TT = (() => {
       const m = on ? s.music : null;
       if (!m) { if (this.music) { this.drop(this.music, fade); this.music = null; } }
       else if (!this.music || this.music.playId !== m.playId) {
-        const n = this.node(m.url, m.loop);
+        const n = this.node(m.url, m.loop, 'music');
         this.drop(this.music, fade);
         this.music = null;
         if (n) { n.playId = m.playId; this.music = n; this.sync(n, m, fade); }
@@ -144,7 +150,7 @@ window.TT = (() => {
         let n = this.amb.get(a.id);
         const fresh = !n;
         if (fresh) {
-          n = this.node(a.url, true);
+          n = this.node(a.url, true, 'amb');
           if (!n) continue;
           this.amb.set(a.id, n);
           // start long loops at a random spot so they don't sound canned
@@ -197,7 +203,7 @@ window.TT = (() => {
       const src = this.ctx.createMediaStreamSource(stream);
       const g = this.ctx.createGain();
       g.gain.value = 0;
-      src.connect(g); g.connect(this.out);
+      src.connect(g); g.connect(this.bus.live);
       this.live = { stream, el, src, g };
       this.liveVol = vol;
       this.ramp(g, this.enabled ? vol : 0, 0.5);
@@ -227,7 +233,7 @@ window.TT = (() => {
         const src = this.ctx.createBufferSource();
         const g = this.ctx.createGain();
         src.buffer = b; g.gain.value = vol;
-        src.connect(g); g.connect(this.out);
+        src.connect(g); g.connect(this.bus.sfx);
         src.start();
       } catch (e) { this.buf.delete(url); }
     }
@@ -236,5 +242,53 @@ window.TT = (() => {
   // Ask Opus for stereo, music-quality audio on live shares (WebRTC defaults to voice settings).
   const hifi = sdp => sdp.replace(/a=fmtp:(\d+) ([^\r\n]*useinbandfec=1[^\r\n]*)/g, (m, pt, p) => `a=fmtp:${pt} ${p.replace(/;?(stereo|sprop-stereo|maxaveragebitrate)=[^;]*/g, '')};stereo=1;sprop-stereo=1;maxaveragebitrate=160000`);
 
-  return { PREFIX, now, setOffset, esc, $, fmt, store, isLocal, campaigns, hifi, Engine };
+  // ---------- mic check: how a microphone sounds, measured on the device it's plugged into ----------
+  // Phases: 'speak' (6 s of talking), 'quiet', 'tone' (a short test sweep through the speakers).
+  async function micCheck(stream, { onPhase, tone = true } = {}) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    const ctx = new C();
+    try { await ctx.resume(); } catch {}
+    const an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize), sleep = ms => new Promise(r => setTimeout(r, ms));
+    const wins = []; let peak = 0, clip = 0, n = 0;
+    onPhase?.('speak');
+    for (const end = performance.now() + 6000; performance.now() < end; await sleep(40)) {
+      an.getFloatTimeDomainData(buf);
+      let sq = 0;
+      for (const v of buf) { const a = Math.abs(v); if (a > peak) peak = a; if (a > 0.985) clip++; sq += v * v; }
+      n += buf.length; wins.push(Math.sqrt(sq / buf.length));
+    }
+    const db = x => x > 0 ? 20 * Math.log10(x) : -120;
+    wins.sort((a, b) => a - b);
+    const pct = p => wins[Math.min(wins.length - 1, Math.floor(wins.length * p))] || 0;
+    const r = { speechDb: Math.round(db(pct(0.85))), noiseDb: Math.round(db(pct(0.15))), peakDb: Math.round(db(peak)), clipping: clip / Math.max(1, n) > 0.0005, bleedDb: null };
+    if (tone) {
+      onPhase?.('quiet');
+      await sleep(700);
+      const f = new Float32Array(an.frequencyBinCount), hz = ctx.sampleRate / an.fftSize;
+      const band = () => { an.getFloatFrequencyData(f); let m = -200; for (let i = Math.floor(600 / hz); i < Math.ceil(3200 / hz); i++) m = Math.max(m, f[i]); return m; };
+      const med = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+      const base = []; for (let i = 0; i < 12; i++) { base.push(band()); await sleep(40); }
+      onPhase?.('tone');
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.05); g.gain.setValueAtTime(0.18, t + 1.2); g.gain.linearRampToValueAtTime(0, t + 1.3);
+      o.frequency.setValueAtTime(700, t); o.frequency.exponentialRampToValueAtTime(3000, t + 1.3);
+      o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 1.35);
+      await sleep(200);
+      const dur = []; for (let i = 0; i < 22; i++) { dur.push(band()); await sleep(40); }
+      r.bleedDb = Math.round(med(dur) - med(base));
+    }
+    try { await ctx.close(); } catch {}
+    const v = [];
+    if (r.speechDb < -40) v.push({ k: 'quiet', msg: 'Too quiet: move closer to the mic or turn its volume up.' });
+    if (r.clipping) v.push({ k: 'clip', msg: 'Distorting: turn the mic volume down a bit.' });
+    if (r.noiseDb > -48) v.push({ k: 'noise', msg: 'Noisy background: a fan, room noise or hum is coming through. The gate filter can help.' });
+    if (r.bleedDb != null && r.bleedDb > 12) v.push({ k: 'bleed', msg: 'Your speakers leak into your mic: use headphones.' });
+    r.ok = !v.length; r.verdicts = v;
+    r.summary = r.ok ? 'Sounds good' : v.map(x => x.msg.split(':')[0]).join(', ');
+    return r;
+  }
+
+  return { micCheck, PREFIX, now, setOffset, esc, $, fmt, store, isLocal, campaigns, hifi, Engine };
 })();
