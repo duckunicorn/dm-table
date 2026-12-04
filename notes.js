@@ -842,6 +842,70 @@ ${index || '(none yet)'}`;
     })().catch(e => { pdfjsP = null; throw new Error('couldn’t load the PDF reader (' + e.message + ')'); });
   }
 
+  // Rebuild a page's lines from where the text sits, not the order it's stored in: many PDFs store
+  // ligatures, kerned pairs and justified words as separate pieces, sometimes out of order.
+  function layoutLines(items, view) {
+    const runs = [];
+    for (const it of items) {
+      if (typeof it.str !== 'string' || !it.str.trim()) continue;
+      const [a, b, c, d, x, y] = it.transform;
+      if (Math.abs(b) > Math.abs(a) * 0.2 || Math.abs(c) > Math.abs(d) * 0.2) continue;   // skip rotated text (stamps, margin labels)
+      const size = Math.round(Math.hypot(c, d) * 10) / 10 || it.height || 10;
+      runs.push({ str: it.str, x, y, x1: x + (it.width || size * 0.5 * it.str.length), size });
+    }
+    if (!runs.length) return [];
+    // columns: find a vertical gutter in the middle of the page that text pieces never cross
+    const [vx0, , vx1] = view || [0, 0, 612, 792];
+    const bins = new Array(Math.ceil((vx1 - vx0) / 2) + 1).fill(0);
+    const body = runs.filter(r => r.str.trim().length > 1);
+    body.forEach(r => { for (let i = Math.max(0, Math.floor((r.x - vx0) / 2)); i <= Math.min(bins.length - 1, Math.floor((r.x1 - vx0) / 2)); i++) bins[i]++; });
+    let gutter = null, best = 0;
+    for (let i = Math.floor(bins.length * 0.25); i < Math.floor(bins.length * 0.75); i++) {
+      if (bins[i] > body.length * 0.02) continue;
+      const gx = vx0 + i * 2;
+      const score = Math.min(body.filter(r => r.x1 <= gx).length, body.filter(r => r.x >= gx).length);
+      if (score > best && score >= 3) { best = score; gutter = gx; }
+    }
+    // rows: pieces that share a baseline (small offsets allowed for superscripts and jitter)
+    runs.sort((p, q) => q.y - p.y || p.x - q.x);
+    const rows = [];
+    for (const r of runs) {
+      const row = rows.find(w => Math.abs(w.y - r.y) <= Math.max(1.5, Math.min(w.size, r.size) * 0.35));
+      if (row) { row.runs.push(r); row.size = Math.max(row.size, r.size); } else rows.push({ y: r.y, size: r.size, runs: [r] });
+    }
+    // within a row, split where there's a big gap (a column gutter) into segments
+    const segs = [];
+    for (const row of rows) {
+      row.runs.sort((p, q) => p.x - q.x);
+      let cur = null;
+      for (const r of row.runs) {
+        const gap = cur ? r.x - cur.x1 : 0;
+        const acrossGutter = gutter != null && cur && cur.x1 <= gutter + 1 && r.x >= gutter - 1;
+        if (!cur || acrossGutter || gap > Math.max(r.size, cur.size) * 1.6) {
+          cur = { y: row.y, x: r.x, x1: r.x1, size: r.size, text: r.str, chars: r.str.length, sizes: [[r.size, r.str.length]] };
+          segs.push(cur); continue;
+        }
+        if (r.x1 <= cur.x1 - 0.5 && r.x < cur.x1 - 0.5 && cur.text.endsWith(r.str)) continue;   // same text drawn twice (fake bold)
+        const needSpace = gap > Math.min(r.size, cur.size) * 0.2 && !/\s$/.test(cur.text) && !/^\s/.test(r.str);
+        cur.text += (needSpace ? ' ' : '') + r.str;
+        cur.x1 = Math.max(cur.x1, r.x1); cur.chars += r.str.length; cur.sizes.push([r.size, r.str.length]);
+      }
+    }
+    segs.forEach(sg => {
+      const by = new Map(); sg.sizes.forEach(([z, k]) => by.set(z, (by.get(z) || 0) + k));
+      sg.size = [...by].sort((p, q) => q[1] - p[1])[0][0];   // the size most of the segment is set in
+      sg.text = sg.text.replace(/\s+/g, ' ').trim();
+    });
+    segs.forEach(sg => { sg.col = gutter == null ? 0 : sg.x1 <= gutter + 1 ? 0 : sg.x >= gutter - 1 ? 1 : -1; });   // -1 spans both columns
+    // reading order: full-width blocks in place; between them, the left column then the right
+    segs.sort((p, q) => q.y - p.y || p.x - q.x);
+    const out = []; let band = [];
+    const flushBand = () => { out.push(...band.filter(sg => sg.col === 0), ...band.filter(sg => sg.col === 1)); band = []; };
+    for (const sg of segs) { if (sg.col === -1) { flushBand(); out.push(sg); } else band.push(sg); }
+    flushBand();
+    return out.map(sg => ({ text: sg.text, y: sg.y, size: sg.size, chars: sg.chars, x: sg.x, endX: sg.x1, col: sg.col }));
+  }
+
   // PDF → Markdown. PDFs have no real headings, so bigger text becomes #/##/### and wrapped lines are rejoined.
   async function pdfToMd(buf, onPage) {
     const P = await pdfjs();
@@ -851,27 +915,7 @@ ${index || '(none yet)'}`;
       onPage?.(n, doc.numPages);
       const page = await doc.getPage(n);
       const tc = await page.getTextContent();
-      const lines = []; let cur = null;
-      for (const it of tc.items) {
-        if (typeof it.str !== 'string') continue;
-        const size = Math.round(Math.hypot(it.transform[2], it.transform[3]) * 10) / 10 || it.height || 0;
-        const y = it.transform[5];
-        if (!cur || (it.str.trim() && Math.abs(y - cur.y) > Math.max(2, (cur.size || size) * 0.5))) {
-          if (cur && cur.text.trim()) lines.push(cur);
-          cur = { text: '', y, size: 0, chars: 0, x: null };
-        }
-        if (it.str.trim()) {
-          if (cur.text && !/\s$/.test(cur.text) && !/^\s/.test(it.str) && it.transform[4] - (cur.endX ?? 0) > size * 0.15) cur.text += ' ';
-          if (cur.x == null) cur.x = it.transform[4];
-          cur.text += it.str;
-          cur.size = Math.max(cur.size, size); cur.chars += it.str.length;
-          cur.endX = it.transform[4] + (it.width || 0);
-        }
-        if (it.hasEOL) { if (cur.text.trim()) lines.push(cur); cur = null; }
-      }
-      if (cur && cur.text.trim()) lines.push(cur);
-      lines.forEach(l => { l.text = l.text.replace(/\s+/g, ' ').trim(); });
-      pages.push(lines);
+      pages.push(layoutLines(tc.items, page.view));
       page.cleanup();
     }
     await (doc.loadingTask?.destroy?.() ?? doc.destroy?.());
@@ -902,7 +946,7 @@ ${index || '(none yet)'}`;
     for (const ls of pages) {
       prev = null;
       // where full lines end on this page: a line that stops well short of it ended on purpose (list item, short line)
-      const right = Math.max(0, ...ls.filter(l => !isHead(l)).map(l => l.endX || 0));
+      const rightOf = {}; ls.filter(l => !isHead(l)).forEach(l => { rightOf[l.col] = Math.max(rightOf[l.col] || 0, l.endX || 0); });
       for (const l of ls) {
         if (isHead(l)) {
           flush();
@@ -913,10 +957,12 @@ ${index || '(none yet)'}`;
           else out.push('#'.repeat(lvl) + ' ' + l.text);
         } else {
           const gap = prev ? prev.y - l.y : 0;
+          const right = prev ? rightOf[prev.col] || 0 : 0;
           const shortPrev = prev && !isHead(prev) && right && (prev.endX || 0) < right - Math.max(l.size * 4, (right - (prev.x ?? 0)) * 0.2);
-          const newPara = !prev || isHead(prev) || gap < 0 || gap > Math.max(l.size, prev.size) * 1.65 || shortPrev || BULLET.test(l.text) || /^\d+[.)]\s/.test(l.text) && /[.!?:]$/.test(para);
+          const colSwitch = prev && prev.col !== l.col;   // a paragraph can carry on into the next column
+          const newPara = !prev || isHead(prev) || (colSwitch ? shortPrev || /[.!?:"”]$/.test(prev.text) : gap < 0 || gap > Math.max(l.size, prev.size) * 1.65 || shortPrev) || BULLET.test(l.text) || /^\d+[.)]\s/.test(l.text) && /[.!?:]$/.test(para);
           if (newPara) { flush(); para = l.text.replace(BULLET, '- '); }
-          else if (/[A-Za-z]-$/.test(para) && /^[a-z]/.test(l.text)) para = para.slice(0, -1) + l.text;   // re-join hyphenated words
+          else if (/\p{L}[-‐‑\u00AD]$/u.test(para) && /^\p{Ll}/u.test(l.text)) para = para.slice(0, -1) + l.text;   // re-join hyphenated words
           else para += ' ' + l.text;
         }
         prev = l;
