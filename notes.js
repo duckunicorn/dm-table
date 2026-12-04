@@ -9,7 +9,7 @@
   const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2400); };
 
   // ---------- tabs ----------
-  const TABS = { sound: 'Sound', table: 'Table', rec: 'Rec', notes: 'Notes' };
+  const TABS = { sound: 'Sound', run: 'Run', table: 'Table', rec: 'Rec', notes: 'Notes' };
   function showTab(t) {
     if (!TABS[t]) t = 'sound';
     document.body.dataset.tab = t;
@@ -820,7 +820,8 @@ ${index || '(none yet)'}`;
       return `<div class="camp-row${c.id === curId ? ' on' : ''}">
         <input type="text" value="${esc(c.name)}" data-campname="${esc(c.id)}" aria-label="Name" maxlength="60">
         <select data-campkind="${esc(c.id)}" aria-label="Type"><option value="campaign"${c.kind !== 'oneshot' ? ' selected' : ''}>Campaign</option><option value="oneshot"${c.kind === 'oneshot' ? ' selected' : ''}>One-shot</option></select>
-        <span class="muted small">${n} note${n === 1 ? '' : 's'}</span>
+        <span class="muted small" title="${esc(TT.backup?.last(c.id) || '')}">${n} note${n === 1 ? '' : 's'}</span>
+        <button type="button" class="small" data-campbak="${esc(c.id)}" title="${esc(TT.backup?.last(c.id) || '')}">Back up</button>
         ${c.id === curId ? '<span class="pill">Open</span>' : `<button type="button" class="small" data-campopen="${esc(c.id)}">Open</button>`}
         <button type="button" class="small danger" data-campdel="${esc(c.id)}"${l.length < 2 ? ' disabled title="You need at least one"' : ''}>${campDelArmed === c.id ? `Delete ${n} note${n === 1 ? '' : 's'} too?` : 'Delete'}</button>
       </div>`;
