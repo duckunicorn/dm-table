@@ -13,7 +13,7 @@
 <div class="player">
   <div class="top">
     <span class="pill"><span class="dot" id="conn"></span><span id="connTxt">Not joined yet</span></span>
-    <span class="pill rec-note" id="recNote" hidden title="The DM is recording this session"><span class="dot live"></span>Recording</span>
+    <span class="pill rec-note" id="recNote" hidden title="The DM is recording this session"><span class="dot live"></span><span id="recNoteTxt">Recording</span></span>
     <span class="pill">Table <span class="code" id="codeLbl">····</span></span>
   </div>
 
@@ -37,6 +37,7 @@
           <div class="meter"><i id="micLvl"></i></div>
           <p class="muted small" style="margin:0">Your browser also keeps a better-quality copy and sends it to the DM when the recording stops. Keep this page open until it says it arrived.</p>
         </div>
+        <div class="small" id="micCheckMsg" role="status" hidden></div>
         <div class="err" id="micErr" role="alert"></div>
         <div id="upBox" class="stack" hidden><span class="small" id="upProg"></span><div class="hstack" id="upList"></div></div>
       </section>
