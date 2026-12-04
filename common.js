@@ -67,7 +67,10 @@ window.TT = (() => {
         this.ctx = new C();
         this.out = this.ctx.createGain();
         this.out.gain.value = 0;
-        this.out.connect(this.ctx.destination);
+        this.spk = this.ctx.createGain();   // speakers; the recorder taps `out` before this
+        this.spk.gain.value = this.speakers === false ? 0 : 1;
+        this.out.connect(this.spk);
+        this.spk.connect(this.ctx.destination);
       }
       try { await this.ctx.resume(); } catch {}
       if (this.state) this.apply(this.state, 1.5);
@@ -75,6 +78,14 @@ window.TT = (() => {
     }
     setUserVol(v) { this.userVol = v; if (this.state) this.ramp(this.out, (this.state.master ?? 1) * v, 0.15); }
     setEnabled(on) { this.enabled = on; if (this.state) this.apply(this.state, 0.8); }
+    // Play through the speakers or not, while still playing (so a recording can capture it).
+    setSpeakers(on) { this.speakers = on; if (this.spk) this.ramp(this.spk, on ? 1 : 0, 0.3); }
+    // A live copy of everything this engine plays, for recording.
+    tap() {
+      if (!this.ctx) return null;
+      if (!this.tapDest) { this.tapDest = this.ctx.createMediaStreamDestination(); this.out.connect(this.tapDest); }
+      return this.tapDest.stream;
+    }
 
     ramp(g, v, sec) {
       if (!this.ctx || !g) return;
