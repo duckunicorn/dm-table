@@ -130,6 +130,7 @@
     else if (d.t === 'msg') showMsg(d);
     else if (d.t === 'up.ok') upDone(d.tid);
     else if (d.t === 'check' && typeof d.id === 'string') micCheckReply(d.id);
+    else if (d.t === 'fx' && TT.now() - (d.at || 0) < 4000) fx.moment(String(d.kind), document.querySelector('.player'));
     else if (d.t === 'file' && isLocal(d.id) && d.data) {
       if (!files.has(d.id)) files.set(d.id, URL.createObjectURL(new Blob([d.data], { type: d.mime || 'audio/mpeg' })));
       if (d.cat === 'sfx') engine.preload([d.id]);
@@ -164,8 +165,16 @@
     }
   });
 
+  // Weather and other screen effects from the DM, and the campaign's look.
+  const fx = new TT.fx.FX(document.body);
+  fx.setEnabled(store.get('tt.fxOn', true));
+  $('#fxOn').checked = fx.enabled;
+  $('#fxOn').addEventListener('change', e => { store.set('tt.fxOn', e.target.checked); fx.setEnabled(e.target.checked); });
+
   function onState(s, fade = 2) {
     state = s;
+    TT.fx.applyTheme(s.theme);
+    fx.set(s.fx || { w: 'none', dark: 0, tint: 'none', flicker: false });
     engine.apply(s, fade);
     if (s.live?.on) engine.setLiveVol(s.live.vol ?? 0.9); else engine.clearLive();
     render();
