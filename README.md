@@ -15,12 +15,27 @@ It's a static site, so it runs on GitHub Pages for free with no server. Your DM 
 
 - **Music**: click a track to crossfade to it. You can pause, restart, loop, set the volume and choose the fade length. Late joiners come in at the right point in the song.
 - **Ambience**: layer loops (rain + wind + fire) with separate volumes.
+- **Random sounds**: sound effects that play now and then (every 20–90 seconds, say), like thunder in a storm or wolves at night. Each repeat varies a little in volume. They're saved with scenes, and **Stop all** stops them.
 - **Sound effects**: buttons. Keys **1–9 and 0** fire the first ten, **Space** pauses the music and **Esc** fades everything out.
 - **Scenes**: save the current mix and bring it back with one click.
 - **Read-aloud**: put text full-screen on every player's device.
 - **Show track names**: switch it off so players don't see "Boss Battle Theme" early.
 - **Players**: a green dot means that player's sound is on.
 - **Hear it here**: switch it off if you're at the same table as your players.
+
+## Handouts & messages tab
+
+- **Handouts:** drop, paste or choose pictures (maps, NPC portraits, letters, items) and give each a name and description. Search them by either. **Show to players** pops the picture up on everyone's screen, or on one player's. Players can zoom in, close it, and reopen anything you've shown from a strip of thumbnails. **Hide from players** takes it away. The description is for you and the AI; players only see it if you tick **Show the description**. Big photos are shrunk to 2000 pixels so they arrive quickly. Handouts stay in this browser, per campaign.
+- **Messages:** send a line to everyone, or **whisper** it to one player. It pops up on their screen, and the others never see it.
+
+## Recording (for a podcast)
+
+- **Sources:** tick **Ask players to share their mics** and each player gets a card asking whether to share their microphone (they can say no, mute themselves or stop any time). Add your own mic, and **Record the table's sound** to capture the soundboard, effects and any live share.
+- **Mixer:** each source has a level meter, **Mute**, **Volume**, **Listen** (hear it on your speakers) and a filter: *Cut rumble*, *Podcast voice* (rumble cut, leveling and a little clarity) or *Podcast voice + gate* (also silences the mic between words). A safety limiter stops shouts from distorting.
+- **Recording:** every source is recorded as its **own track**, plus a **full mix**. **Mark moment** (or the **M** key) drops a labelled marker for editing later. Players always see a **Recording** notice while it runs.
+- **Studio tracks:** players who share their mic also record themselves in better quality on their own device and send that file when you stop. Use it in place of their live track if it sounds better. Players should keep the page open until it says it arrived; they can also save a copy.
+- **Recordings** are saved in your browser while they record, so a crash loses only a few seconds. Download each track, or **Download all (.zip)** with a `timeline.txt` (where each track starts), the markers as Audacity labels, and a chapters list. Files are WebM/Opus, which Audacity, Reaper, Descript and most editors open. Download soon: clearing browsing data deletes them.
+- Ask everyone before you publish. Music from Spotify or most commercial tracks can't go into a published podcast, so use music you have the rights to.
 
 ## Campaigns and one-shots
 
@@ -39,8 +54,9 @@ The DM screen has a second tab for campaign notes and an assistant. Switching ta
   - Text pasted from anywhere.
   - Long documents are split into one note per heading, and categories are guessed from folder names and headings. You can check and change everything before it's saved.
   - PDFs: bigger text is treated as headings, and repeating page headers, footers and page numbers are removed. Scanned PDFs (pictures of pages) have no text to read, so run them through OCR first. Tables and multi-column layouts may come out in a slightly odd order, so check the preview.
-- **Look up (no AI, no key):** search the official 5e SRD (2014 and 2024 rules) for monsters, spells, items and rules, and get a formatted stat card. Data comes from [Open5e](https://open5e.com).
-- **Ask AI:** a Gemini assistant that searches your notes and the SRD to answer questions ("stat block for a bandit captain", "how does grappling work?", "what do my notes say about the Black Lantern?"). It can also write notes when you ask, and each change it makes has an Undo button.
+- **Look up (no AI, no key):** searches your own notes and handouts first, then the official 5e SRD (2014 and 2024 rules) for monsters, spells, items and rules, with a formatted stat card. Stat blocks you paste into notes from books you own show up here too. SRD data comes from [Open5e](https://open5e.com).
+- **🎲 NPC:** makes up an NPC on the spot (name, ancestry, job, looks, personality, mannerism, voice, wants, flaw and a secret), no key needed. Save it as a note, roll another (pick an ancestry if you like), or have the AI flesh it out.
+- **Ask AI:** a Gemini assistant that searches your notes and the SRD to answer questions ("stat block for a bandit captain", "how does grappling work?", "what do my notes say about the Black Lantern?"). It can also search your handouts by name and description, and write notes when you ask. Each change it makes has an Undo button.
   - Get a free API key at <https://aistudio.google.com/apikey> and paste it under ⚙. It's stored in this browser only and sent directly to Google.
   - When you ask something, the notes the assistant reads are sent to Google. On the free tier, Google may use them to improve its products.
 - **Xanathar's, Tasha's and other books:** these are copyrighted and not part of the free SRD, so the site can't include them, and the assistant won't make up their contents. Lookups include a **Search D&D Beyond** link that opens your purchased copy there.
