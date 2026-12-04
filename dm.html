@@ -25,9 +25,11 @@
       <label class="row small" title="Play the audio on this device too"><input type="checkbox" class="switch" id="hear"> Hear it here</label>
       <label class="row small" title="When off, players don't see track names"><input type="checkbox" class="switch" id="showNames"> Show track names</label>
       <label class="row small" style="width:210px">Master <input type="range" id="master" min="0" max="1" step="0.01" aria-label="Master volume for everyone"></label>
+      <button id="offTop" hidden aria-pressed="false" title="Pause the recording for table talk you don't want kept (O on the Recording tab)">Off the record</button>
       <button class="danger" id="stopAll" title="Fade out music and ambience (Esc)">Stop all</button>
     </div>
   </header>
+  <div class="off-banner" id="offBanner" hidden role="status">⏸ Off the record. Nothing is being recorded. Players see this too.</div>
 
   <nav class="tabs" role="tablist" aria-label="DM screen sections">
     <button role="tab" id="tabBtnSound" aria-selected="true" aria-controls="tabSound">Soundboard</button>
@@ -238,17 +240,41 @@
           <div><div class="rec-time" id="recTime">0:00</div><div class="muted small" id="recInfo"></div></div>
         </div>
         <input id="recName" type="text" maxlength="100" placeholder="Episode name (optional)" aria-label="Episode name">
-        <div class="hstack"><input id="recMarkLbl" type="text" maxlength="80" placeholder="Marker label, e.g. “Dragon fight starts”" style="flex:1" aria-label="Marker label"><button id="recMark" disabled title="Mark this moment for editing later (M)">Mark moment</button></div>
+        <button id="recOff" hidden aria-pressed="false" title="Silence every track until you come back on the record. The gap is marked as a cut.">⏸ Off the record (O)</button>
+        <input id="recMarkLbl" type="text" maxlength="80" placeholder="Marker label (optional), e.g. “Dragon fight starts”" aria-label="Marker label">
+        <div class="mark-btns">
+          <button data-mark="highlight" disabled title="A great moment for a clip or trailer (H)">★ Highlight (H)</button>
+          <button data-mark="chapter" disabled title="Start of a new part of the episode (C)">§ Chapter (C)</button>
+          <button data-mark="cut" id="markCut" disabled title="Press once where a part to cut starts, again where it ends (X)">✂ Cut (X)</button>
+          <button data-mark="note" disabled title="A plain marker (M, or Enter in the label box)">• Marker (M)</button>
+        </div>
+        <ul class="rec-marks small" id="recMarks"></ul>
+        <button class="ghost small" id="recUndo" hidden>Undo last marker</button>
+        <p class="muted small" style="margin:0">Changing scene adds a chapter, and every music change is logged, automatically.</p>
         <div class="err" id="recErr" role="alert"></div>
         <hr class="sep">
         <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Sources</h3>
         <label class="row small"><input type="checkbox" class="switch" id="recAsk"> Ask players to share their mics</label>
-        <label class="row small"><input type="checkbox" class="switch" id="recTable"> Record the table’s sound (soundboard, effects, live share)</label>
+        <label class="row small"><input type="checkbox" class="switch" id="recTable"> Record the table’s sound (effects, ambience, music and live share, each as its own track)</label>
         <div class="hstack"><select id="recMicDev" style="flex:1" aria-label="Your microphone"><option value="">Default microphone</option></select><button id="recMicAdd">Add my mic</button><button class="ghost" id="recMicDrop" hidden>Remove my mic</button></div>
         <label class="row small"><input type="checkbox" class="switch" id="recNs"> Browser noise and echo reduction on my mic</label>
+        <hr class="sep">
+        <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Mic check</h3>
+        <p class="muted small" style="margin:0">Checks everyone’s mic before you start: too quiet, clipping, background noise, and whether speakers leak into the mic.</p>
+        <button id="recCheck">Run mic check</button>
+        <div class="muted small" id="checkPhase" role="status"></div>
+        <ul class="check-list small" id="checkList"></ul>
+        <hr class="sep">
+        <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Where to save</h3>
+        <div id="recFolderRow" class="stack">
+          <div class="hstack"><span class="small">Folder: <b id="recFolderName">not set</b></span><button class="small" id="recFolderBtn">Choose folder…</button></div>
+          <p class="muted small" style="margin:0">Each session gets its own subfolder, written while you record.</p>
+          <label class="row small" id="recKeepRow"><input type="checkbox" class="switch" id="recKeep"> Also keep a copy in this browser</label>
+        </div>
+        <p class="muted small" id="recNoFolder" hidden>This browser can’t save straight to a folder. Recordings stay in the browser until you download them. Chrome, Edge and Opera can.</p>
         <details class="small muted"><summary>Tips for good podcast audio</summary>
           <p>Everyone on headphones stops the table’s sound and other voices leaking into each mic. Players can tick “I’m wearing headphones” for better quality.</p>
-          <p>Each source becomes its own track, plus a full mix. Players who share their mic also send a better-quality “studio” track at the end. Use those in your editor if they sound better.</p>
+          <p>Each source becomes its own track, plus a full mix and a mix without music (for adding your own music later). Players who share their mic also send a better-quality “studio” track at the end. Use those in your editor if they sound better.</p>
           <p>Tell everyone you’re recording, and get their OK before you publish. Players always see a “Recording” notice.</p>
           <p>Music from Spotify or most commercial tracks can’t go into a published podcast. Use music you have the rights to (royalty-free or Creative Commons with credit).</p>
         </details>
@@ -263,7 +289,8 @@
         <div class="stack" id="recList"></div>
         <p class="muted small" id="recOther"></p>
         <p class="muted small" id="recStore"></p>
-        <p class="muted small">Recordings are saved in this browser as they happen. Download them soon: clearing browsing data deletes them. Files are WebM/Opus, which Audacity, Reaper, Descript and most podcast editors open.</p>
+        <p class="muted small">Recordings are saved as they happen. Browser copies are deleted if you clear browsing data, so save to a folder or download them. Files are WebM/Opus, which Audacity, Reaper, Descript and most podcast editors open. Markers come as Audacity label files you can import with File → Import → Labels.</p>
+        <p class="muted small">“Make transcript” and “Show notes &amp; recap” send the recorded speech to Google Gemini with your API key.</p>
       </section>
     </div>
   </div>
