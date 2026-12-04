@@ -331,3 +331,16 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0 10px; }
 .banner.msg { z-index: 17; }
 .banner.msg .whisper .from { color: #c9a6ff; }
 .banner.msg .whisper .text { font-style: italic; }
+
+/* recording round 1: off the record, marker types, mic check */
+.off-banner { background: #3a2a12; border-bottom: 1px solid #6b5020; color: var(--gold2); text-align: center; padding: 6px 12px; font-size: 14px; }
+#offTop[aria-pressed="true"], #recOff[aria-pressed="true"] { animation: blink 1.6s infinite; }
+.mark-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mark-btns button { padding: 8px 6px; }
+.rec-marks, .check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rec-marks:empty, .check-list:empty { display: none; }
+.check-list li { border-left: 2px solid var(--line); padding-left: 8px; }
+.good { color: var(--ok); }
+.warn { color: var(--gold2); }
+.rec-note.off { color: var(--gold2); border-color: #6b5020; }
+.rec-note.off .dot { background: var(--gold); box-shadow: none; }
