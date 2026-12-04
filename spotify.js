@@ -219,8 +219,15 @@
     $('#spTabSearch').setAttribute('aria-pressed', String(view === 'search'));
     $('#spQ').hidden = view !== 'search' || !!opened;
   }
+  let lastLogged = null;
   function renderNow() {
     const it = player?.item;
+    // music log for recordings: what Spotify was playing, and when
+    const sig = player?.is_playing && it ? it.uri : '';
+    if (sig !== lastLogged) {
+      if (lastLogged !== null && TT.rec?.active?.()) TT.rec.log('music', sig ? `Spotify: ${it.name}${(it.artists || []).length ? ' – ' + it.artists.map(a => a.name).join(', ') : ''}` : 'Spotify paused');
+      lastLogged = sig;
+    }
     $('#spTitle').textContent = it ? it.name : 'Nothing playing';
     $('#spSub').textContent = it ? ((it.artists || []).map(a => a.name).join(', ') || it.show?.name || '') + (player?.device ? ' · on ' + player.device.name : '') : (devices.length ? 'Pick something below' : 'Open Spotify on a device to start');
     const art = httpsImg(it?.album?.images?.[0]?.url || it?.images?.[0]?.url);
@@ -282,6 +289,7 @@
   // Hooks the soundboard uses: scenes remember a Spotify playlist, Stop all pauses Spotify.
   TT.spotify = {
     connected: () => !!tok,
+    nowPlaying: () => player?.is_playing && player.item ? `${player.item.name}${(player.item.artists || []).length ? ' – ' + player.item.artists.map(a => a.name).join(', ') : ''}` : '',
     sceneInfo: () => {
       if (!player?.is_playing) return null;
       const uri = player.context?.uri || player.item?.uri;
