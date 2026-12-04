@@ -33,10 +33,68 @@
 
   <nav class="tabs" role="tablist" aria-label="DM screen sections">
     <button role="tab" id="tabBtnSound" aria-selected="true" aria-controls="tabSound">Soundboard</button>
+    <button role="tab" id="tabBtnRun" aria-selected="false" aria-controls="tabRun">Run sheet</button>
     <button role="tab" id="tabBtnTable" aria-selected="false" aria-controls="tabTable">Handouts &amp; messages</button>
     <button role="tab" id="tabBtnNotes" aria-selected="false" aria-controls="tabNotes">Notes &amp; AI</button>
     <button role="tab" id="tabBtnRec" aria-selected="false" aria-controls="tabRec">Recording <span class="pill rec-pill" id="recBadge" hidden><span class="dot live"></span>REC</span></button>
   </nav>
+
+  <div class="run-bar" id="runBar" hidden>
+    <button class="ghost small" id="runBarPrev" title="Previous beat (P on the Run sheet tab)" aria-label="Previous beat">◂</button>
+    <button class="ghost run-bar-title" id="runBarTitle" title="Open in the run sheet"></button>
+    <span class="small run-clock" id="runBarClock"></span>
+    <button class="small" id="runBarRead" hidden>📜 Show read-aloud</button>
+    <button class="small primary" id="runBarNext" title="Next beat (N on the Run sheet tab)"></button>
+  </div>
+
+  <div id="tabRun" role="tabpanel" aria-labelledby="tabBtnRun" hidden>
+    <div class="run-wrap">
+      <section class="panel">
+        <h2>Run sheet</h2>
+        <div class="hstack" style="margin-top:8px"><select id="runSel" aria-label="Run sheet" style="flex:1"></select><button class="small" id="runNew">New</button></div>
+        <div class="hstack small"><button class="ghost small" id="runRename">Rename</button><button class="ghost small" id="runImport">Import from a note…</button><button class="ghost small" id="runReset">Start over</button><button class="ghost small danger" id="runDel">Delete</button></div>
+        <div id="runImportBox" class="stack" hidden>
+          <p class="muted small" style="margin:0">Each heading becomes a beat. Lines starting with “&gt;” become read-aloud text, and [[links]] become linked notes.</p>
+          <div class="hstack"><select id="runImportSel" style="flex:1" aria-label="Note to import"></select><button class="small primary" id="runImportGo">Make beats</button></div>
+        </div>
+        <div class="muted small" id="runSum"></div>
+        <ol class="beats" id="runBeats"></ol>
+        <form class="hstack" id="runAdd"><input id="runAddTitle" type="text" maxlength="100" placeholder="Add a beat, e.g. “Ambush at the bridge”" style="flex:1" aria-label="New beat"><button type="submit">Add</button></form>
+        <p class="muted small" style="margin:0">On this tab, N goes to the next beat and P to the previous one.</p>
+      </section>
+      <section class="panel beat-panel">
+        <div class="empty-big" id="beatEmpty"><div><p style="font-size:18px;margin:0 0 8px">Plan the session as beats.</p><p class="muted" style="margin:0">Each beat can set a scene (music, ambience and weather), show a handout, keep your read-aloud text and notes, and link to NPC notes. During play, press Go and it all happens at once.</p></div></div>
+        <div id="beatEd" hidden>
+          <div class="hstack beat-head">
+            <h2 class="view-only" id="bTitleView" style="flex:1"></h2>
+            <input class="edit-only" id="bTitle" type="text" maxlength="100" aria-label="Beat title" style="flex:1">
+            <button class="small" id="bEdit">Edit</button>
+            <button class="primary" id="bGo">▶ Go</button>
+          </div>
+          <div class="muted small view-only" id="bMeta"></div>
+          <div class="beat-fields edit-only">
+            <label class="small muted">Scene to set <select id="bScene"></select></label>
+            <label class="small muted">Handout <select id="bHo"></select></label>
+            <label class="row small" id="bShowHoRow"><input type="checkbox" class="switch" id="bShowHo"> Show it on Go</label>
+            <label class="small muted">Planned minutes <input type="number" id="bMins" min="0" max="600" step="5" placeholder="e.g. 20"></label>
+          </div>
+          <h3 class="beat-h">Read-aloud</h3>
+          <div class="read-box view-only" id="bReadView"></div>
+          <textarea class="edit-only" id="bRead" rows="4" maxlength="600" placeholder="Boxed text to read to the players"></textarea>
+          <label class="row small edit-only"><input type="checkbox" class="switch" id="bSendRead"> Also show it on players’ screens on Go</label>
+          <div class="hstack"><button class="small" id="bReadShow">📜 Show read-aloud to players</button><button class="small" id="bHoShow">🖼 Show handout</button></div>
+          <h3 class="beat-h">Notes</h3>
+          <div class="md view-only" id="bNotesView"></div>
+          <textarea class="edit-only" id="bNotes" rows="8" maxlength="5000" placeholder="What happens, DCs, tactics, secrets, what to do if the players go off script…"></textarea>
+          <h3 class="beat-h">Linked notes</h3>
+          <div class="hstack" id="bLinkBtns"></div>
+          <input class="edit-only" id="bLinks" type="text" list="noteTitles" placeholder="Note titles, separated by commas (NPCs, places…)" aria-label="Linked notes">
+          <datalist id="noteTitles"></datalist>
+          <button class="ghost small danger edit-only" id="bDel">Delete this beat</button>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <div id="tabSound" role="tabpanel" aria-labelledby="tabBtnSound">
   <section class="panel now">
@@ -156,6 +214,32 @@
           <button type="submit">Save</button>
         </form>
         <div class="stack" id="scenes"></div>
+      </section>
+
+      <section class="panel" id="moodPanel">
+        <h2>Weather &amp; screen <button class="ghost small" id="fxClear" type="button">Clear</button></h2>
+        <p class="muted small" style="margin:6px 0 0">Effects on players’ screens. Saved with scenes.</p>
+        <div class="stack" style="margin-top:10px">
+          <div class="fx-preview" id="fxPrev" aria-hidden="true"><span class="muted small" id="fxPrevLbl"></span></div>
+          <div class="fx-grid" id="fxWeather" role="group" aria-label="Weather"></div>
+          <label class="slider">Strength <input type="range" id="fxInt" min="0.1" max="1" step="0.05" aria-label="Weather strength"></label>
+          <div id="fxStorm" class="stack" hidden>
+            <label class="row small"><input type="checkbox" class="switch" id="fxAuto"> Lightning strikes now and then</label>
+          </div>
+          <label class="slider">Darkness <input type="range" id="fxDark" min="0" max="1" step="0.05" aria-label="Darkness"></label>
+          <div class="fx-row">
+            <label class="row small"><input type="checkbox" class="switch" id="fxFlicker"> Torchlight flicker</label>
+            <label class="small muted">Tint <select id="fxTint" aria-label="Colour tint"></select></label>
+          </div>
+          <h3 class="small" style="font-family:inherit;color:var(--gold);margin:4px 0 0">Moments</h3>
+          <div class="fx-grid" id="fxMoments" role="group" aria-label="One-off effects"></div>
+          <label class="small muted">Thunder sound with lightning <select id="fxThunder" aria-label="Thunder sound"><option value="">No sound</option></select></label>
+          <hr class="sep">
+          <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Look of this campaign</h3>
+          <select id="themeSel" aria-label="Theme"></select>
+          <div class="hstack"><label class="row small">Accent colour <input type="color" id="themeAccent" aria-label="Accent colour"></label><button class="ghost small" id="themeAccentReset" type="button" hidden>Use the theme’s</button></div>
+          <p class="muted small" style="margin:0">Changes your screen and the players’ screens.</p>
+        </div>
       </section>
 
       <section class="panel">
@@ -385,7 +469,32 @@
       <select id="campKind" style="width:auto" aria-label="Type"><option value="campaign">Campaign</option><option value="oneshot">One-shot</option></select>
       <button class="primary" type="submit">Add</button>
     </form>
+    <div class="hstack"><label class="btn" style="display:inline-flex;align-items:center">Restore a backup…<input type="file" id="resFile" accept=".zip,application/zip" hidden></label><span class="muted small">Back up each campaign now and then: everything lives in this browser.</span></div>
     <button id="campClose">Done</button>
+  </div>
+</div>
+
+<div class="gate dlg" id="bakDlg" hidden role="dialog" aria-modal="true" aria-labelledby="bakH">
+  <div class="panel">
+    <h1 id="bakH">Back up “<span id="bakName"></span>”</h1>
+    <p class="small" id="bakInfo" style="margin:0"></p>
+    <fieldset class="stack bak-opts"><legend class="small muted">Sounds you added on this device</legend>
+      <label class="row small"><input type="radio" name="bakSnd" id="bakSndUsed" checked> <span id="bakSndUsedLbl">Only sounds this campaign uses</span></label>
+      <label class="row small"><input type="radio" name="bakSnd" id="bakSndAll"> <span id="bakSndAllLbl">Every sound added on this device</span></label>
+      <label class="row small"><input type="radio" name="bakSnd" id="bakSndNone"> <span>No sounds (smaller file)</span></label>
+    </fieldset>
+    <label class="row small"><input type="checkbox" class="switch" id="bakRec"> <span id="bakRecLbl">Include recordings</span></label>
+    <p class="muted small" style="margin:0"><span id="bakLast"></span> The file includes your notes in plain text, so keep it somewhere private. Your Gemini key and Spotify sign-in are never included.</p>
+    <div class="hstack"><button class="primary" id="bakGo">Download backup</button><button id="bakCancel">Cancel</button></div>
+  </div>
+</div>
+
+<div class="gate dlg" id="resDlg" hidden role="dialog" aria-modal="true" aria-labelledby="resH">
+  <div class="panel">
+    <h1 id="resH">Restore a backup</h1>
+    <p class="small" id="resInfo" style="margin:0"></p>
+    <p class="muted small" id="resNote" style="margin:0"></p>
+    <div class="hstack"><button class="primary" id="resNew">Add as a new campaign</button><button class="danger" id="resReplace" hidden></button><button id="resCancel">Cancel</button></div>
   </div>
 </div>
 
@@ -436,10 +545,14 @@
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
 <script src="config.js"></script>
 <script src="common.js"></script>
+<script src="fx.js"></script>
 <script src="dm.js"></script>
 <script src="notes.js"></script>
 <script src="table.js"></script>
 <script src="rec.js"></script>
 <script src="spotify.js"></script>
+<script src="mood.js"></script>
+<script src="runsheet.js"></script>
+<script src="backup.js"></script>
 </body>
 </html>
