@@ -163,6 +163,16 @@
     setRec: rec => { state.rec = { ...state.rec, ...rec }; emitState(0.3); applyHear(); },
     refreshPlayers: () => renderPlayers(),
     nowPlaying: () => { const m = state.music; return m && !m.pausedAt ? (INDEX.get(m.id)?.name || '') : ''; },
+    // screen effects, themes and scenes (weather panel, run sheet)
+    state: () => state,
+    setFx: patch => { state.fx = { ...(state.fx || {}), ...patch }; emitState(0.3); },
+    setTheme: t => { state.theme = t; emitState(0.3); },
+    moment: kind => { broadcast({ t: 'fx', kind, at: TT.now() }); hooks.emit('moment', kind); },
+    scenes: () => scenes,
+    applyScene: (name, opts = {}) => cmd({ type: 'scene.apply', name, quiet: !!opts.quiet }),
+    sfxList: () => lib.sfx.map(x => ({ id: x.id, name: x.name })),
+    playSfx: (id, vol) => cmd({ type: 'sfx', id, vol }),
+    banner: text => cmd({ type: 'banner', text }),
   };
 
   // Stream device-only sounds to a player, one file at a time.
@@ -191,6 +201,7 @@
     broadcast({ t: 'state', state: playerView(state), fade: f });
     store.set('tt.state.' + code, state);
     renderNow(); renderLists(); renderToggles();
+    hooks.emit('state', state);
   }
 
   // ---------- commands ----------
@@ -212,7 +223,7 @@
     const before = musicSig(state.music);
     const r = cmd0(c);
     logMusic(before);
-    if (c.type === 'scene.apply' && TT.rec?.active?.()) TT.rec.mark('chapter', 'Scene: ' + c.name, { auto: true });
+    if (c.type === 'scene.apply' && !c.quiet && TT.rec?.active?.()) TT.rec.mark('chapter', 'Scene: ' + c.name, { auto: true });
     return r;
   }
   function cmd0(c) {
@@ -259,7 +270,7 @@
       }
       case 'scene.save': {
         const name = String(c.name || '').trim().slice(0, 40); if (!name) return;
-        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })), cues: cues.filter(x => x.on).map(x => x.id), spotify: TT.spotify?.sceneInfo() || null };
+        const sc = { name, music: s.music ? { id: s.music.id, vol: s.music.vol, loop: s.music.loop } : null, ambience: Object.values(s.ambience).map(a => ({ id: a.id, vol: a.vol })), cues: cues.filter(x => x.on).map(x => x.id), spotify: TT.spotify?.sceneInfo() || null, fx: s.fx && (s.fx.w !== 'none' || s.fx.dark || s.fx.tint !== 'none') ? { ...s.fx } : null };
         const i = scenes.findIndex(x => x.name === name);
         if (i >= 0) scenes[i] = sc; else scenes.push(sc);
         store.set(scenesKey(), scenes); renderScenes(); return;
@@ -282,6 +293,7 @@
         s.ambience = amb;
         cues.forEach(x => { x.on = (sc.cues || []).includes(x.id); }); saveCues(); scheduleCues(); renderCues();
         if (sc.spotify) TT.spotify?.play(sc.spotify.uri, sc.spotify.ctx);
+        s.fx = sc.fx ? { ...sc.fx } : { w: 'none', i: s.fx?.i ?? 0.6, dark: 0, tint: 'none', flicker: false };   // weather is part of the scene
         break;
       }
       default: return;
@@ -357,7 +369,7 @@
 
   function renderScenes() {
     $('#scenes').innerHTML = scenes.map(s => {
-      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null, s.cues?.length ? s.cues.length + ' random' : null, s.spotify ? 'Spotify' : null].filter(Boolean).join(' + ') || 'silence';
+      const bits = [s.music ? 'music' : null, s.ambience.length ? s.ambience.length + ' ambience' : null, s.cues?.length ? s.cues.length + ' random' : null, s.spotify ? 'Spotify' : null, s.fx && s.fx.w !== 'none' ? (TT.fx?.WEATHER[s.fx.w] || '').toLowerCase() : null, s.fx?.dark ? 'dark' : null].filter(Boolean).join(' + ') || 'silence';
       return `<div class="scene"><button data-scene="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="muted small">· ${esc(bits)}</span></button><button class="icon ghost" data-scenedel="${esc(s.name)}" title="Delete scene" aria-label="Delete ${esc(s.name)}">✕</button></div>`;
     }).join('') || '<div class="empty">No scenes saved yet.</div>';
   }
