@@ -31,7 +31,9 @@
 
   <nav class="tabs" role="tablist" aria-label="DM screen sections">
     <button role="tab" id="tabBtnSound" aria-selected="true" aria-controls="tabSound">Soundboard</button>
+    <button role="tab" id="tabBtnTable" aria-selected="false" aria-controls="tabTable">Handouts &amp; messages</button>
     <button role="tab" id="tabBtnNotes" aria-selected="false" aria-controls="tabNotes">Notes &amp; AI</button>
+    <button role="tab" id="tabBtnRec" aria-selected="false" aria-controls="tabRec">Recording <span class="pill rec-pill" id="recBadge" hidden><span class="dot live"></span>REC</span></button>
   </nav>
 
   <div id="tabSound" role="tabpanel" aria-labelledby="tabBtnSound">
@@ -63,6 +65,11 @@
       <h2>Ambience <button class="ghost small" id="ambStop">Clear</button></h2>
       <p class="muted small" style="margin:6px 0 0">Layer as many as you like. Each loops.</p>
       <div class="list" id="ambList"></div>
+      <hr class="sep">
+      <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Random sounds</h3>
+      <p class="muted small" style="margin:4px 0 0">Effects that play now and then, like thunder in a storm or wolves at night. Saved with scenes.</p>
+      <div class="stack" id="cueList" style="margin-top:8px"></div>
+      <form class="hstack" id="cueAdd" style="margin-top:8px"><select id="cueAddSel" style="flex:1" aria-label="Sound effect to play at random"></select><button type="submit" class="small">Add</button></form>
     </section>
 
     <section class="panel">
@@ -180,6 +187,87 @@
   </div>
   </div>
 
+  <div id="tabTable" role="tabpanel" aria-labelledby="tabBtnTable" hidden>
+    <div class="table-wrap">
+      <section class="panel">
+        <h2>Handouts</h2>
+        <label class="drop" id="hoDrop" style="margin-top:10px">Drop pictures here, paste one, or tap to choose<input type="file" id="hoFile" multiple accept="image/*" hidden></label>
+        <div class="muted small" id="hoMsg" style="margin-top:6px">Maps, NPC portraits, letters, item pictures. They stay in this browser, in this campaign.</div>
+        <input class="search" id="hoQ" type="text" placeholder="Search by name or description" aria-label="Search handouts">
+        <div class="ho-grid" id="hoGrid"></div>
+      </section>
+      <section class="panel">
+        <div id="hoNone" class="empty-big"><div><p style="margin:0 0 6px">Pick a handout to show it.</p><p class="muted small" style="margin:0">You can also find handouts in <b>Notes &amp; AI → Look up</b>, and the AI assistant can search them by name and description.</p></div></div>
+        <div id="hoDetail" class="stack" hidden style="margin-top:0">
+          <div class="ho-big"><img id="hoBig" alt=""></div>
+          <input id="hoName" type="text" maxlength="80" placeholder="Name" aria-label="Handout name">
+          <textarea id="hoDesc" placeholder="Description, for searching (and for the AI). Players only see it if you tick the box below." aria-label="Handout description" style="min-height:70px"></textarea>
+          <div class="hstack">
+            <select id="hoTo" style="width:auto" aria-label="Who sees it"><option value="all">Everyone</option></select>
+            <button class="primary" id="hoShow">Show to players</button>
+            <button id="hoHide" disabled>Hide from players</button>
+            <button class="ghost danger small" id="hoDel" style="margin-left:auto">Delete</button>
+          </div>
+          <div class="hstack">
+            <label class="row small"><input type="checkbox" class="switch" id="hoCaption"> Show the name</label>
+            <label class="row small"><input type="checkbox" class="switch" id="hoDescShow"> Show the description</label>
+          </div>
+        </div>
+        <div class="small" id="hoStatus" style="margin-top:10px"></div>
+      </section>
+      <section class="panel">
+        <h2>Messages</h2>
+        <p class="muted small" style="margin:6px 0 0">Pops up on players’ screens. Whispers only reach one player, so the others never know.</p>
+        <form class="stack" id="msgForm">
+          <select id="msgTo" aria-label="Send to"><option value="all">Everyone</option></select>
+          <textarea id="msgText" maxlength="1000" placeholder="You notice the innkeeper’s ring is glowing faintly…" aria-label="Message"></textarea>
+          <button class="primary" type="submit">Send <span class="small" style="opacity:.65;font-weight:400">· Ctrl+Enter</span></button>
+        </form>
+        <ul class="msg-log" id="msgLog"></ul>
+        <p class="muted small">For long read-aloud text, use <b>Read-aloud</b> on the Soundboard tab.</p>
+      </section>
+    </div>
+  </div>
+
+  <div id="tabRec" role="tabpanel" aria-labelledby="tabBtnRec" hidden>
+    <div class="rec-wrap">
+      <section class="panel">
+        <h2>Record this session</h2>
+        <div class="rec-big">
+          <button class="primary" id="recBtn">● Start recording</button>
+          <div><div class="rec-time" id="recTime">0:00</div><div class="muted small" id="recInfo"></div></div>
+        </div>
+        <input id="recName" type="text" maxlength="100" placeholder="Episode name (optional)" aria-label="Episode name">
+        <div class="hstack"><input id="recMarkLbl" type="text" maxlength="80" placeholder="Marker label, e.g. “Dragon fight starts”" style="flex:1" aria-label="Marker label"><button id="recMark" disabled title="Mark this moment for editing later (M)">Mark moment</button></div>
+        <div class="err" id="recErr" role="alert"></div>
+        <hr class="sep">
+        <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Sources</h3>
+        <label class="row small"><input type="checkbox" class="switch" id="recAsk"> Ask players to share their mics</label>
+        <label class="row small"><input type="checkbox" class="switch" id="recTable"> Record the table’s sound (soundboard, effects, live share)</label>
+        <div class="hstack"><select id="recMicDev" style="flex:1" aria-label="Your microphone"><option value="">Default microphone</option></select><button id="recMicAdd">Add my mic</button><button class="ghost" id="recMicDrop" hidden>Remove my mic</button></div>
+        <label class="row small"><input type="checkbox" class="switch" id="recNs"> Browser noise and echo reduction on my mic</label>
+        <details class="small muted"><summary>Tips for good podcast audio</summary>
+          <p>Everyone on headphones stops the table’s sound and other voices leaking into each mic. Players can tick “I’m wearing headphones” for better quality.</p>
+          <p>Each source becomes its own track, plus a full mix. Players who share their mic also send a better-quality “studio” track at the end. Use those in your editor if they sound better.</p>
+          <p>Tell everyone you’re recording, and get their OK before you publish. Players always see a “Recording” notice.</p>
+          <p>Music from Spotify or most commercial tracks can’t go into a published podcast. Use music you have the rights to (royalty-free or Creative Commons with credit).</p>
+        </details>
+      </section>
+      <section class="panel">
+        <h2>Mixer</h2>
+        <p class="muted small" style="margin:6px 0 0">Volume and filters change what’s recorded. “Listen” plays a source through your speakers (use headphones).</p>
+        <div class="mixer" id="mixer"></div>
+      </section>
+      <section class="panel">
+        <h2>Recordings</h2>
+        <div class="stack" id="recList"></div>
+        <p class="muted small" id="recOther"></p>
+        <p class="muted small" id="recStore"></p>
+        <p class="muted small">Recordings are saved in this browser as they happen. Download them soon: clearing browsing data deletes them. Files are WebM/Opus, which Audacity, Reaper, Descript and most podcast editors open.</p>
+      </section>
+    </div>
+  </div>
+
   <div id="tabNotes" role="tabpanel" aria-labelledby="tabBtnNotes" hidden>
     <div class="notes-wrap">
       <section class="panel">
@@ -232,6 +320,7 @@
               <button id="aiModeAsk" aria-pressed="true">Ask AI</button>
               <button id="aiModeLook" aria-pressed="false">Look up</button>
             </span>
+            <button class="small" id="npcBtn" title="Make up an NPC on the spot: name, look and personality">🎲 NPC</button>
             <button class="icon ghost" id="aiGear" title="Assistant settings" aria-label="Assistant settings" aria-expanded="false">⚙</button>
           </span>
         </h2>
@@ -322,6 +411,8 @@
 <script src="common.js"></script>
 <script src="dm.js"></script>
 <script src="notes.js"></script>
+<script src="table.js"></script>
+<script src="rec.js"></script>
 <script src="spotify.js"></script>
 </body>
 </html>
