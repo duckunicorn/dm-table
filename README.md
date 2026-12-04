@@ -17,11 +17,25 @@ It's a static site, so it runs on GitHub Pages for free with no server. Your DM 
 - **Ambience**: layer loops (rain + wind + fire) with separate volumes.
 - **Random sounds**: sound effects that play now and then (every 20–90 seconds, say), like thunder in a storm or wolves at night. Each repeat varies a little in volume. They're saved with scenes, and **Stop all** stops them.
 - **Sound effects**: buttons. Keys **1–9 and 0** fire the first ten, **Space** pauses the music and **Esc** fades everything out.
-- **Scenes**: save the current mix and bring it back with one click.
+- **Scenes**: save the current mix (music, ambience, random sounds and weather) and bring it back with one click.
+- **Weather & screen**: put rain, a thunderstorm, snow, fog, embers, falling ash, falling leaves or magic sparkles over the players' screens, with a strength slider, darkness (with an optional torchlight flicker) and a colour tint. **Moments** are one-off effects everyone sees at once: lightning (optionally followed by a thunder sound), a screen shake, a red "hit" flash and a magic glow. In a thunderstorm, lightning can strike on its own now and then. A small preview shows what players see. Players can switch effects off on their own screen, and devices set to reduce motion get a calmer version.
+- **Look of this campaign**: pick a theme (Tavern, Dungeon, Forest, Arcane, Infernal, Frost or a light Parchment) and an accent colour. It changes your screen and the players' screens, and each campaign keeps its own.
 - **Read-aloud**: put text full-screen on every player's device.
 - **Show track names**: switch it off so players don't see "Boss Battle Theme" early.
 - **Players**: a green dot means that player's sound is on.
 - **Hear it here**: switch it off if you're at the same table as your players.
+
+## Run sheet tab
+
+Plan the session as a list of **beats** ("Arrival at Saltmarsh", "Ambush at the bridge"). Each beat can hold:
+
+- a **scene** to set (music, ambience, random sounds and weather),
+- a **handout** to show,
+- **read-aloud** text (shown big for you, and optionally on players' screens),
+- your **notes** for that part (DCs, tactics, secrets) and **linked notes** (NPCs, places) you can open with one click,
+- a **planned time**.
+
+During play, press **Go** on a beat (or **N** for the next one) and the scene, handout and read-aloud all happen at once. If you're recording, it also marks a chapter. A bar under the tabs shows the current beat, its timer and the next beat on every tab. Finished beats are ticked off with the time they took. **Import from a note** turns a note's headings into beats: lines starting with `>` become read-aloud text and `[[links]]` become linked notes. Keep as many run sheets as you like; each campaign has its own.
 
 ## Handouts & messages tab
 
@@ -43,7 +57,9 @@ It's a static site, so it runs on GitHub Pages for free with no server. Your DM 
 
 ## Campaigns and one-shots
 
-Use the **Playing** menu at the top of the DM screen to switch between campaigns and one-shots, or to add, rename or delete them. Each one has its own notes, saved scenes and assistant chat. Your sound library is shared between them.
+Use the **Playing** menu at the top of the DM screen to switch between campaigns and one-shots, or to add, rename or delete them. Each one has its own notes, handouts, scenes, run sheets, look, recordings and assistant chat. Your sound library is shared between them.
+
+**Backups:** everything lives in your browser, so back up now and then. In **Playing → New or manage…**, **Back up** saves a whole campaign as one .zip: notes, handouts, scenes, random sounds, run sheets, Spotify pins and its look, plus (if you choose) the sounds you added on this device and the recordings. **Restore a backup…** brings it back on any computer, either as a new campaign or replacing the original. The file contains your notes, so keep it private. Your Gemini key and Spotify sign-in are never included.
 
 ## Notes & AI tab
 
