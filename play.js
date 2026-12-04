@@ -129,6 +129,7 @@
     else if (d.t === 'ho.hide') hideHandout();
     else if (d.t === 'msg') showMsg(d);
     else if (d.t === 'up.ok') upDone(d.tid);
+    else if (d.t === 'check' && typeof d.id === 'string') micCheckReply(d.id);
     else if (d.t === 'file' && isLocal(d.id) && d.data) {
       if (!files.has(d.id)) files.set(d.id, URL.createObjectURL(new Blob([d.data], { type: d.mime || 'audio/mpeg' })));
       if (d.cat === 'sfx') engine.preload([d.id]);
@@ -294,12 +295,16 @@
   function renderRec() {
     const r = state?.rec || {};
     $('#recNote').hidden = !r.on;
+    $('#recNote').classList.toggle('off', !!(r.on && r.off));
+    $('#recNoteTxt').textContent = r.on && r.off ? 'Off the record' : 'Recording';
+    $('#recNote').title = r.on && r.off ? 'The DM paused the recording. Nothing is being recorded right now.' : 'The DM is recording this session';
+    if (studio) studio.g.gain.setTargetAtTime(r.off ? 0 : 1, studio.ac.currentTime, 0.02);
     const showCard = !!(r.ask || r.on || micStream);
     $('#micCard').hidden = !showCard;
     $('#micAsk').hidden = !!micStream; $('#micOn').hidden = !micStream;
     $('#micIntro').textContent = r.on ? 'The DM is recording this session (for example, for a podcast). Share your microphone so your voice is recorded clearly, or leave it off.' : 'The DM would like to record this session (for example, for a podcast). Share your microphone so your voice is recorded clearly, or leave it off.';
-    $('#micState').textContent = !micStream ? '' : r.on ? '● Recording your mic' : 'Mic shared. Not recording right now.';
-    $('#micState').classList.toggle('ember', !!(micStream && r.on));
+    $('#micState').textContent = !micStream ? '' : r.on && r.off ? '⏸ Off the record' : r.on ? '● Recording your mic' : 'Mic shared. Not recording right now.';
+    $('#micState').classList.toggle('ember', !!(micStream && r.on && !r.off));
     // start or stop the local studio copy
     if (micStream && r.on && r.sid && studio?.sid !== r.sid) startStudio(r.sid);
     else if (studio && (!r.on || r.sid !== studio.sid || !micStream)) stopStudio();
@@ -351,14 +356,38 @@
   function startStudio(sid) {
     if (studio) stopStudio();
     const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => window.MediaRecorder?.isTypeSupported?.(t)) || '';
-    let mr;
-    try { mr = new MediaRecorder(micStream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 128000 }); } catch { return; }
+    // record through a gain node so "off the record" silences this copy too
+    let mr, ac, g;
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+      g = ac.createGain(); g.gain.value = state?.rec?.off ? 0 : 1;
+      const dest = ac.createMediaStreamDestination(); dest.channelCount = 1;
+      ac.createMediaStreamSource(micStream).connect(g); g.connect(dest);
+      ac.resume().catch(() => {});
+      mr = new MediaRecorder(dest.stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 128000 });
+    } catch { try { ac?.close(); } catch {} return; }
     const tid = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^\w-]/g, '');
-    studio = { mr, chunks: [], sid, tid, startedAt: TT.now(), mime: mr.mimeType || mime || 'audio/webm' };
+    studio = { mr, ac, g, chunks: [], sid, tid, startedAt: TT.now(), mime: mr.mimeType || mime || 'audio/webm' };
     const me = studio;
     mr.ondataavailable = e => { if (e.data?.size) me.chunks.push(e.data); };
-    mr.onstop = () => upload(me);
+    mr.onstop = () => { try { me.ac.close(); } catch {} upload(me); };
     mr.start(5000);
+  }
+  // The DM's mic check: say a sentence, stay quiet, then a short tone checks whether speakers leak into the mic.
+  let checkingMic = false;
+  async function micCheckReply(id) {
+    if (!micStream) { send({ t: 'check.res', id, noMic: true }); toast('The DM ran a mic check. Share your mic to take part.'); return; }
+    if (checkingMic) return;
+    checkingMic = true;
+    $('#micCard').hidden = false;
+    const box = $('#micCheckMsg'); box.hidden = false;
+    const say = { speak: 'Mic check: say a sentence now, like “Testing, one two three”…', quiet: 'Mic check: now stay quiet for a moment…', tone: 'Mic check: playing a short test tone…' };
+    try {
+      const r = await TT.micCheck(micStream, { onPhase: ph => { box.textContent = say[ph] || ''; } });
+      send({ t: 'check.res', id, r: { ok: r.ok, verdicts: r.verdicts, summary: r.summary, speechDb: r.speechDb, noiseDb: r.noiseDb } });
+      box.innerHTML = r.ok ? '<span class="good">✓ Your mic sounds good.</span>' : r.verdicts.map(v => `<span class="warn">${esc(v.msg)}</span>`).join('<br>');
+    } catch (e) { send({ t: 'check.res', id, r: { ok: false, verdicts: [{ k: 'err', msg: 'The check didn’t work: ' + e.message }], summary: 'check failed' } }); box.textContent = ''; box.hidden = true; }
+    checkingMic = false;
   }
   function stopStudio() { const s = studio; studio = null; if (s && s.mr.state !== 'inactive') s.mr.stop(); }
   async function upload(s) {
