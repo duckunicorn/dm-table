@@ -9,16 +9,20 @@
   const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2400); };
 
   // ---------- tabs ----------
+  const TABS = { sound: 'Sound', table: 'Table', rec: 'Rec', notes: 'Notes' };
   function showTab(t) {
+    if (!TABS[t]) t = 'sound';
     document.body.dataset.tab = t;
-    $('#tabSound').hidden = t !== 'sound';
-    $('#tabNotes').hidden = t !== 'notes';
-    $('#tabBtnSound').setAttribute('aria-selected', String(t === 'sound'));
-    $('#tabBtnNotes').setAttribute('aria-selected', String(t === 'notes'));
+    for (const [k, id] of Object.entries(TABS)) {
+      const panel = $('#tab' + id), btn = $('#tabBtn' + id);
+      if (panel) panel.hidden = k !== t;
+      if (btn) btn.setAttribute('aria-selected', String(k === t));
+    }
     store.set('tt.tab', t);
+    window.dispatchEvent(new CustomEvent('tabchange', { detail: t }));
   }
-  $('#tabBtnSound').addEventListener('click', () => showTab('sound'));
-  $('#tabBtnNotes').addEventListener('click', () => showTab('notes'));
+  for (const [k, id] of Object.entries(TABS)) $('#tabBtn' + id)?.addEventListener('click', () => showTab(k));
+  TT.showTab = showTab;
   showTab(store.get('tt.tab', 'sound'));
 
   // ---------- storage (IndexedDB, separate from sounds) ----------
@@ -515,7 +519,13 @@
       return;
     }
     const lk = e.target.closest('[data-look]');
-    if (lk) { lk.disabled = true; await showEntry(lk.dataset.look); lk.disabled = false; }
+    if (lk) { lk.disabled = true; await showEntry(lk.dataset.look); lk.disabled = false; return; }
+    const sn = e.target.closest('[data-shownote]');
+    if (sn) { const n = byTitle(sn.dataset.shownote); if (n) noteCard(n); return; }
+    const sh = e.target.closest('[data-showho]');
+    if (sh) { const h = TT.handouts?.get(sh.dataset.showho); if (h) handoutCard(h); return; }
+    const np = e.target.closest('[data-npc]');
+    if (np) { npcAction(np); return; }
   });
 
   async function fetchEntry(ref, signal) {
@@ -555,6 +565,7 @@
     { name: 'read_note', description: 'Read the full text of one campaign note by its exact title.', parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } },
     { name: 'search_srd', description: 'Search the D&D 5e System Reference Document (2014 and 2024 rules) via Open5e for monsters, spells, items, magic items, conditions and rules. Returns names with a ref to pass to get_srd_entry.', parameters: { type: 'object', properties: { query: { type: 'string', description: 'Name or topic, e.g. "bandit captain", "fireball", "grappling"' }, type: { type: 'string', enum: ['any', 'creature', 'spell', 'item', 'magic_item', 'rule'], description: 'Narrow the search when you know the kind of thing' } }, required: ['query'] } },
     { name: 'get_srd_entry', description: 'Fetch the full official text of one SRD entry (stat block, spell, item or rule) using a ref from search_srd. The DM is shown a formatted card automatically.', parameters: { type: 'object', properties: { ref: { type: 'string', description: 'ref value from search_srd, e.g. "creatures/srd_goblin"' } }, required: ['ref'] } },
+    { name: 'search_handouts', description: "Search the DM's handout gallery (maps, portraits, letters, item pictures) by name or description. You only get names and descriptions, not the images. Matching handouts are shown to the DM as thumbnails automatically.", parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
     { name: 'save_note', description: 'Create or update a campaign note. Only call this when the DM explicitly asks to save, write down, add to, or update their notes.', parameters: { type: 'object', properties: { title: { type: 'string' }, category: { type: 'string', enum: CATS }, content: { type: 'string', description: 'Markdown text' }, mode: { type: 'string', enum: ['create', 'append', 'replace'], description: 'append adds to the end of an existing note; replace overwrites it' } }, required: ['title', 'content'] } },
   ];
 
@@ -580,6 +591,12 @@
         const { kind, c } = await fetchEntry(String(args.ref || ''), signal);
         card(kind, c);
         return c;
+      }
+      case 'search_handouts': {
+        const r = await (TT.handouts?.search(args.query) || []);
+        addTool(`Searched your handouts for “${args.query}”`);
+        r.slice(0, 4).forEach(h => handoutCard(h));
+        return r.length ? { results: r.slice(0, 10).map(h => ({ name: h.name, description: h.desc || '' })) } : { results: [], note: 'No matching handouts.' };
       }
       case 'save_note': {
         const title = String(args.title || '').trim().slice(0, 120) || 'Untitled';
@@ -621,6 +638,8 @@ Rules, monsters, spells, items and conditions:
 The DM's campaign:
 - Use search_notes and read_note for anything about their world, characters, places, factions or past sessions. Their notes are canon: don't contradict them. If the notes don't cover something, say so, then offer ideas clearly marked as suggestions.
 - Only call save_note when the DM asks you to save, write down, or update a note.
+
+Handouts: the DM keeps pictures (maps, portraits, letters, items) in a handout gallery. Use search_handouts to find one by name or description; you can't see the images themselves. The DM shows them to players from the Table tab.${handoutIndex()}
 
 Formatting: short Markdown (headings, bullets, bold). Refer to notes as [[Note Title]] so they become links.
 
@@ -698,18 +717,47 @@ ${index || '(none yet)'}`;
     }
   }
 
+  // Look up: your own notes and handouts first, then the official SRD.
   async function lookup(text) {
     addMsg('user', text);
+    const lc = text.trim().toLowerCase();
+    const mine = searchNotes(text).slice(0, 5);
+    const hs = ((await TT.handouts?.search(text)) || []).slice(0, 5);
+    const exactNote = byTitle(text), exactH = hs.find(h => h.name.trim().toLowerCase() === lc);
+    if (exactNote) noteCard(exactNote);
+    if (exactH) handoutCard(exactH);
     const t = addTool('Searching the SRD…');
-    try {
-      const r = await searchSrd(text, '');
-      t.remove();
-      if (!r.length) { addMsg('bot', `<p>Nothing found for “${esc(text)}”${srdOnly() ? ' in the free SRD. Content from books like Xanathar’s or Tasha’s isn’t in it.' : '.'}</p>${ddbLink(text)}`, true); return; }
-      const exact = r.filter(x => x.name.toLowerCase() === text.toLowerCase());
-      // the same thing in both rule sets (2014 and 2024) still counts as one match: show the 2024 version
-      if (exact.length >= 1 && new Set(exact.map(x => x.type)).size === 1 && exact.length <= 2 || r.length === 1) { await showEntry((exact[0] || r[0]).ref); return; }
-      addMsg('bot', `<p>Pick one:</p>` + r.map(x => `<p><button type="button" class="small" data-look="${esc(x.ref)}">${esc(x.name)}</button> <span class="muted small">${esc([x.type, x.detail, x.source].filter(Boolean).join(' · '))}</span></p>`).join('') + ddbLink(text), true);
-    } catch (e) { t.remove(); addMsg('err', 'Lookup failed: ' + e.message); }
+    let r = [];
+    try { r = await searchSrd(text, ''); }
+    catch (e) { t.remove(); if (!exactNote && !exactH) addMsg('err', 'SRD lookup failed: ' + e.message); listMine(); return; }
+    t.remove();
+    const srdExact = r.filter(x => x.name.toLowerCase() === lc);
+    const srdOne = (srdExact.length >= 1 && new Set(srdExact.map(x => x.type)).size === 1 && srdExact.length <= 2) || r.length === 1;
+    const restMine = mine.filter(n => n.title !== exactNote?.title), restH = hs.filter(h => h !== exactH);
+    function listMine(head = 'In your notes') {
+      const h = (restMine.length ? `<p class="small muted" style="margin:4px 0">${head}:</p>` + restMine.map(n => `<p><button type="button" class="small" data-shownote="${esc(n.title)}">${esc(n.title)}</button> <span class="muted small">${esc(n.category)}${n.snippet ? ' · ' + esc(n.snippet.slice(0, 80)) + '…' : ''}</span></p>`).join('') : '')
+        + (restH.length ? `<p class="small muted" style="margin:4px 0">Handouts:</p>` + restH.map(x => `<p><button type="button" class="small" data-showho="${esc(x.id)}">🖼 ${esc(x.name)}</button>${x.desc ? ` <span class="muted small">${esc(x.desc.slice(0, 80))}</span>` : ''}</p>`).join('') : '');
+      if (h) addMsg('bot', h, true);
+    }
+    if (!r.length && !mine.length && !hs.length) { addMsg('bot', `<p>Nothing found for “${esc(text)}” in your notes, handouts${srdOnly() ? ' or the free SRD. Content from books like Xanathar’s or Tasha’s isn’t in the SRD; paste what you use into a note and it’ll show up here.' : ' or the SRD.'}</p>${ddbLink(text)}`, true); return; }
+    if (!exactNote && !exactH && srdOne && r.length) { await showEntry((srdExact[0] || r[0]).ref); listMine('Also in your notes'); return; }
+    listMine(exactNote || exactH ? 'Also in your notes' : 'In your notes');
+    if (r.length && !(exactNote || exactH) || srdExact.length) {
+      const show = (exactNote || exactH) ? (srdExact.length ? srdExact : []) : r;
+      if (show.length) addMsg('bot', `<p class="small muted" style="margin:4px 0">${exactNote || exactH ? 'Also in the SRD' : 'In the SRD'}:</p>` + show.map(x => `<p><button type="button" class="small" data-look="${esc(x.ref)}">${esc(x.name)}</button> <span class="muted small">${esc([x.type, x.detail, x.source].filter(Boolean).join(' · '))}</span></p>`).join('') + ddbLink(text), true);
+    }
+  }
+  function noteCard(n) {
+    const body = n.body.length > 5000 ? n.body.slice(0, 5000) + '\n\n…' : n.body;
+    addMsg('bot', `<div class="card"><h4>${esc(n.title)}</h4><div class="sub">Your note · ${esc(n.cat)}${n.tags.length ? ' · ' + esc(n.tags.join(', ')) : ''}</div><div class="md">${md(body) || '<p class="muted">(empty)</p>'}</div><div class="src"><button type="button" class="small" data-note="${esc(n.id)}">Open note</button></div></div>`, true);
+  }
+  function handoutCard(h) {
+    const u = TT.handouts?.url(h.id);
+    addMsg('bot', `<div class="card ho-card">${u ? `<img src="${esc(u)}" alt="${esc(h.name)}">` : ''}<h4>${esc(h.name)}</h4><div class="sub">Handout</div>${h.desc ? `<p>${esc(h.desc)}</p>` : ''}<div class="src"><button type="button" class="small" data-hoshow="${esc(h.id)}">Show to players</button><button type="button" class="small" data-hoopen="${esc(h.id)}">Open in Table tab</button></div></div>`, true);
+  }
+  function handoutIndex() {
+    const l = TT.handouts?.list() || [];
+    return l.length ? '\nHandouts in this campaign: ' + l.slice(0, 150).map(h => h.name).join('; ') : '';
   }
 
   // Books you own on D&D Beyond (Xanathar's, Tasha's…) open there in a new tab.
@@ -821,6 +869,7 @@ ${index || '(none yet)'}`;
     sc.onload = () => res(window[name]); sc.onerror = () => rej(new Error('couldn’t load the ' + name + ' reader'));
     document.head.appendChild(sc);
   });
+  TT.loadLib = lib;
 
   // PDF reader (Mozilla pdf.js). It's an ES module, so fetch it with an integrity check and import it from a blob.
   const PDFJS = {
@@ -1258,4 +1307,64 @@ ${index || '(none yet)'}`;
     setAiMode(aiMode);
     if (key()) loadModels(false);
   })();
+
+  // ---------- NPC on the spot: name + personality, no key needed ----------
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const NPC = {
+    anc: {
+      Human: [['Aldric', 'Mara', 'Tobin', 'Elsbeth', 'Garrick', 'Wren', 'Osric', 'Lysa', 'Bram', 'Hollis', 'Corin', 'Ysolde', 'Dunstan', 'Nell', 'Rowan', 'Tamsin', 'Edric', 'Petra'], ['Ashdown', 'Fairweather', 'Kettle', 'Marsh', 'Thatcher', 'Holloway', 'Brightwater', 'Crane', 'Dunmore', 'Pike', 'Vance', 'Mercer', 'Rook', 'Talbot']],
+      Elf: [['Aelar', 'Caelynn', 'Thamior', 'Sariel', 'Erevan', 'Naivara', 'Ilphas', 'Lia', 'Varis', 'Shava', 'Riardon', 'Quelenna', 'Soveliss', 'Enna'], ['Amakiir', 'Galanodel', 'Holimion', 'Liadon', 'Nailo', 'Siannodel', 'Xiloscient', 'Ilphelkiir', 'Meliamne']],
+      Dwarf: [['Thorin', 'Helja', 'Brottor', 'Dagnal', 'Eberk', 'Gunnloda', 'Rurik', 'Vistra', 'Tordek', 'Amber', 'Baern', 'Kathra', 'Oskar', 'Riswynn'], ['Battlehammer', 'Fireforge', 'Gorunn', 'Ironfist', 'Loderr', 'Rumnaheim', 'Strakeln', 'Ungart', 'Holderhek', 'Balderk']],
+      Halfling: [['Milo', 'Cora', 'Perrin', 'Lidda', 'Roscoe', 'Merla', 'Wellby', 'Seraphina', 'Cade', 'Kithri', 'Finnan', 'Trym', 'Andry', 'Verna'], ['Brushgather', 'Goodbarrel', 'Greenbottle', 'Tealeaf', 'Thorngage', 'Underbough', 'Highhill', 'Tosscobble', 'Hilltopple']],
+      Gnome: [['Alston', 'Bimpnottin', 'Fonkin', 'Nissa', 'Orryn', 'Roywyn', 'Zook', 'Ellyjobell', 'Wrenn', 'Dimble', 'Carlin', 'Lorilla'], ['Beren', 'Daergel', 'Folkor', 'Garrick', 'Nackle', 'Murnig', 'Ningel', 'Raulnor', 'Scheppen', 'Timbers', 'Turen']],
+      'Half-orc': [['Dench', 'Baggi', 'Feng', 'Emen', 'Gell', 'Kansif', 'Holg', 'Myev', 'Krusk', 'Ovak', 'Shump', 'Volen', 'Thokk', 'Sutha'], ['of the Broken Tusk', 'Ironhide', 'Stonejaw', 'Redmane', 'Gravelhand', 'the Unbowed']],
+      Tiefling: [['Akmenos', 'Nemeia', 'Damakos', 'Orianna', 'Kallista', 'Mordai', 'Rieta', 'Skamos', 'Ekemon', 'Lerissa', 'Hope', 'Torment', 'Carrion', 'Sorrow', 'Quill', 'Ash'], ['Vex', 'Moreau', 'Thorne', 'Blackwood', 'Sable', '']],
+      Dragonborn: [['Arjhan', 'Akra', 'Balasar', 'Biri', 'Donaar', 'Kava', 'Ghesh', 'Sora', 'Kriv', 'Thava', 'Medrash', 'Harann', 'Pandjed', 'Uadjit'], ['Clethtinthiallor', 'Daardendrian', 'Delmirev', 'Kerrhylon', 'Myastan', 'Nemmonis', 'Yarjerit', 'Kimbatuul']],
+    },
+    weight: { Human: 40, Elf: 10, Dwarf: 12, Halfling: 10, Gnome: 7, 'Half-orc': 8, Tiefling: 8, Dragonborn: 5 },
+    job: ['innkeeper', 'blacksmith', 'dockhand', 'temple acolyte', 'city guard', 'fence', 'herbalist', 'street urchin', 'merchant', 'retired adventurer', 'scribe', 'bard', 'farmer', 'noble’s steward', 'ferryman', 'gravedigger', 'alchemist’s apprentice', 'caravan master', 'bounty hunter', 'cartographer', 'pit fighter', 'tax collector', 'beggar who sees everything', 'hedge wizard', 'fishmonger', 'stablehand'],
+    look: ['a jagged scar across one cheek', 'ink-stained fingers', 'far too many rings', 'one cloudy eye', 'a perfectly waxed moustache', 'freckles and a gap-toothed grin', 'a threadbare but spotless coat', 'a tattoo of a snake around the wrist', 'smells faintly of smoke', 'a missing ear', 'braids threaded with tiny bells', 'a nervous habit of checking the door', 'unusually tall and stooped', 'a pet rat on the shoulder', 'mud-caked boots', 'a holy symbol worn smooth from rubbing'],
+    trait: ['laughs at their own jokes before the punchline', 'suspicious of anyone who smiles too much', 'endlessly curious and asks too many questions', 'blunt to the point of rudeness', 'flatters everyone shamelessly', 'speaks in grand, theatrical speeches', 'nervous and eager to please', 'calm in any crisis', 'collects gossip like coins', 'proud and quick to take offence', 'kind, but lies to avoid conflict', 'treats every deal as a contest', 'deeply superstitious', 'bored by everything except danger'],
+    manner: ['taps the table while thinking', 'never makes eye contact', 'whistles tunelessly', 'cracks their knuckles', 'speaks in a whisper as if sharing secrets', 'finishes other people’s sentences', 'repeats the last word you said', 'constantly eating something', 'quotes proverbs, often wrongly', 'chews on a pipe they never light'],
+    voice: ['slow and gravelly', 'fast and breathless', 'sing-song and cheerful', 'clipped and military', 'posh, with drawn-out vowels', 'a thick rural drawl', 'soft and raspy', 'booming, too loud for indoors', 'nasal and whiny', 'warm and grandmotherly'],
+    want: ['to pay off a dangerous debt', 'revenge on a former partner', 'to get out of this town for good', 'to find a missing sibling', 'respect from their guild', 'a cure for a sick child', 'to prove a rival is a fraud', 'to recover a stolen family heirloom', 'to be left alone', 'fame, at almost any cost', 'to atone for an old mistake', 'enough coin to open their own shop'],
+    secret: ['is informing for the local thieves’ guild', 'is secretly nobility in hiding', 'witnessed a murder and told no one', 'owes a favour to a hag', 'has been skimming from their employer for years', 'is a member of a forbidden cult (and regrets it)', 'can quietly cast a few spells', 'is the one who started the rumour everyone is chasing', 'is not who they say they are', 'knows a hidden way into the old keep'],
+    flaw: ['can’t resist a bet', 'drinks too much when nervous', 'trusts the wrong people', 'holds grudges forever', 'is a coward when it matters', 'lies even when the truth would do'],
+  };
+  function makeNpc(anc) {
+    if (!NPC.anc[anc]) { let r = Math.random() * 100; anc = Object.keys(NPC.weight).find(k => (r -= NPC.weight[k]) < 0) || 'Human'; }
+    const [firsts, lasts] = NPC.anc[anc];
+    const last = pick(lasts);
+    return { name: (pick(firsts) + (last ? ' ' + last : '')).trim(), anc, job: pick(NPC.job), look: pick(NPC.look), trait: pick(NPC.trait), manner: pick(NPC.manner), voice: pick(NPC.voice), want: pick(NPC.want), secret: pick(NPC.secret), flaw: pick(NPC.flaw) };
+  }
+  const npcMd = n => `**${n.anc} ${n.job}**\n\n- **Looks:** ${n.look}\n- **Personality:** ${n.trait}\n- **Mannerism:** ${n.manner}\n- **Voice:** ${n.voice}\n- **Wants:** ${n.want}\n- **Flaw:** ${n.flaw}\n- **Secret:** ${n.secret}\n`;
+  function npcCard(anc) {
+    const n = makeNpc(anc);
+    const d = addMsg('bot', `<div class="card npc-card"><h4>${esc(n.name)}</h4><div class="sub">${esc(n.anc)} ${esc(n.job)}</div>
+      <p><b>Looks:</b> ${esc(n.look)}</p><p><b>Personality:</b> ${esc(n.trait)}</p><p><b>Mannerism:</b> ${esc(n.manner)}</p><p><b>Voice:</b> ${esc(n.voice)}</p>
+      <p><b>Wants:</b> ${esc(n.want)}</p><p><b>Flaw:</b> ${esc(n.flaw)}</p><p><b>Secret:</b> ${esc(n.secret)}</p>
+      <div class="src"><button type="button" class="small" data-npc="save">Save as note</button><button type="button" class="small" data-npc="again">Another</button><select class="small" data-npcanc aria-label="Ancestry for the next one"><option value="">Any ancestry</option>${Object.keys(NPC.anc).map(a => `<option${a === anc ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select><button type="button" class="small" data-npc="ai">Flesh out with AI</button></div></div>`, true);
+    d.querySelector('.card')._npc = n;
+    renderChips();
+  }
+  async function npcAction(btn) {
+    const cardEl = btn.closest('.card'), n = cardEl?._npc; if (!n) return;
+    const act = btn.dataset.npc;
+    if (act === 'again') npcCard(cardEl.querySelector('[data-npcanc]').value);
+    else if (act === 'save') {
+      let title = n.name, i = 2;
+      while (byTitle(title)) title = n.name + ' (' + i++ + ')';
+      const note = { id: uid(), title, cat: 'NPCs', tags: ['npc', n.anc.toLowerCase()], body: npcMd(n), created: Date.now(), updated: Date.now() };
+      await saveNote(note); renderList();
+      btn.textContent = 'Saved ✓'; btn.disabled = true;
+      toast('Saved “' + title + '” to NPCs');
+    } else if (act === 'ai') {
+      setAiMode('ask');
+      ask(`Flesh out this NPC for my campaign. Keep everything below, give them a short backstory, how they'd react to the party, two or three lines of dialogue in their voice, and one hook that ties them to something in my notes if anything fits.\n\n${n.name}\n${npcMd(n)}`);
+    }
+  }
+  $('#npcBtn')?.addEventListener('click', () => { if (document.body.dataset.tab !== 'notes') TT.showTab('notes'); npcCard(''); });
+
+  // ---------- for the other DM modules ----------
+  TT.notes = { search: searchNotes, byTitle, md };
 }
