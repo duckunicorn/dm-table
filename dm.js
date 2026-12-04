@@ -162,6 +162,7 @@
     liveStream: () => liveStream,
     setRec: rec => { state.rec = { ...state.rec, ...rec }; emitState(0.3); applyHear(); },
     refreshPlayers: () => renderPlayers(),
+    nowPlaying: () => { const m = state.music; return m && !m.pausedAt ? (INDEX.get(m.id)?.name || '') : ''; },
   };
 
   // Stream device-only sounds to a player, one file at a time.
@@ -199,7 +200,22 @@
     vol: clamp(c.vol, prev?.vol ?? 0.8),
   });
 
+  // What's playing, for the recording's music log.
+  const musicSig = m => m ? (m.pausedAt ? '' : m.id) : '';
+  function logMusic(before) {
+    const after = musicSig(state.music);
+    if (before === after || !TT.rec?.active?.()) return;
+    const it = after && INDEX.get(after);
+    TT.rec.log('music', it ? `Soundboard music: ${it.name}` : 'Soundboard music stopped');
+  }
   function cmd(c) {
+    const before = musicSig(state.music);
+    const r = cmd0(c);
+    logMusic(before);
+    if (c.type === 'scene.apply' && TT.rec?.active?.()) TT.rec.mark('chapter', 'Scene: ' + c.name, { auto: true });
+    return r;
+  }
+  function cmd0(c) {
     const s = state, now = Date.now();
     let f = Number.isFinite(c.fade) ? c.fade : fade;
     switch (c.type) {
@@ -457,10 +473,12 @@
     for (const pl of conns.values()) callPlayer(pl);
     state.live = { on: true, label, vol: state.live?.vol ?? 0.9 };
     emitState(0.3);
+    if (TT.rec?.active?.()) TT.rec.log('music', 'Live share started (' + label.replace(/^Sharing: /, '') + ')');
     renderLive(); startMeter();
   }
   function stopLive() {
     if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+    if (liveStream && TT.rec?.active?.()) TT.rec.log('music', 'Live share stopped');
     liveStream = null;
     for (const pl of conns.values()) { try { pl.call?.close(); } catch {} pl.call = null; }
     if (state.live?.on) { state.live = { ...state.live, on: false }; emitState(0.3); }
