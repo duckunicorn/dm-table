@@ -9,7 +9,7 @@
   const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2400); };
 
   // ---------- tabs ----------
-  const TABS = { sound: 'Sound', run: 'Run', table: 'Table', rec: 'Rec', notes: 'Notes' };
+  const TABS = { sound: 'Sound', run: 'Run', party: 'Party', table: 'Table', rec: 'Rec', notes: 'Notes' };
   function showTab(t) {
     if (!TABS[t]) t = 'sound';
     document.body.dataset.tab = t;
@@ -1383,8 +1383,10 @@ ${index || '(none yet)'}`;
   // A plain Gemini call (no tools) for other parts of the DM screen.
   TT.ai = {
     hasKey: () => !!key(),
-    async generate(body, signal) {
-      const model = store.get('tt.gModel', '') || 'models/gemini-flash-latest';
+    // opts.model: 'fast' uses Flash-Lite (quick, generous free limits) for voice commands; otherwise the model picked in settings
+    async generate(body, signal, opts = {}) {
+      const model = opts.model === 'fast' ? 'models/gemini-flash-lite-latest' : (store.get('tt.gModel', '') || 'models/gemini-flash-latest');
+      TT.ai.calls = (TT.ai.calls || 0) + 1;
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/${model}:generateContent`, {
         method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body),
       });
