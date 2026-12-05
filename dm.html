@@ -34,7 +34,8 @@
   <nav class="tabs" role="tablist" aria-label="DM screen sections">
     <button role="tab" id="tabBtnSound" aria-selected="true" aria-controls="tabSound">Soundboard</button>
     <button role="tab" id="tabBtnRun" aria-selected="false" aria-controls="tabRun">Run sheet</button>
-    <button role="tab" id="tabBtnTable" aria-selected="false" aria-controls="tabTable">Handouts &amp; messages</button>
+    <button role="tab" id="tabBtnParty" aria-selected="false" aria-controls="tabParty">Party</button>
+    <button role="tab" id="tabBtnTable" aria-selected="false" aria-controls="tabTable">Handouts &amp; puzzles</button>
     <button role="tab" id="tabBtnNotes" aria-selected="false" aria-controls="tabNotes">Notes &amp; AI</button>
     <button role="tab" id="tabBtnRec" aria-selected="false" aria-controls="tabRec">Recording <span class="pill rec-pill" id="recBadge" hidden><span class="dot live"></span>REC</span></button>
   </nav>
@@ -273,6 +274,56 @@
   </div>
   </div>
 
+  <div id="tabParty" role="tabpanel" aria-labelledby="tabBtnParty" hidden>
+    <div class="party-wrap">
+      <section class="panel">
+        <h2>Party</h2>
+        <form class="hstack" id="ptyAdd" style="margin-top:10px"><input id="ptyAddLink" type="text" placeholder="Paste a D&amp;D Beyond character link" aria-label="D&amp;D Beyond character link" style="flex:1"><button class="primary" type="submit">Add</button></form>
+        <form class="hstack" id="ptyOwn"><input id="ptyOwnName" type="text" maxlength="60" placeholder="Or add by hand: name" aria-label="Character name" style="flex:1"><input id="ptyOwnMax" type="number" min="1" max="999" placeholder="Max HP" aria-label="Max HP" style="width:100px"><button type="submit">Add</button></form>
+        <div class="pty-list" id="ptyList"></div>
+        <details class="small" style="margin-top:12px"><summary>D&amp;D Beyond connection</summary>
+          <div class="stack" style="margin-top:8px">
+            <p class="muted" style="margin:0">Sheets are read through your relay (a small Cloudflare Worker). Each character’s privacy must be set to <b>Public</b> on D&amp;D Beyond. Sheets refresh every few seconds while something is waiting to be checked.</p>
+            <div class="hstack"><input id="ptyRelay" type="url" placeholder="https://your-relay.workers.dev" aria-label="Relay address" style="flex:1"><button class="small" id="ptyRelaySave">Save</button></div>
+            <div id="ptyRelayState"></div>
+            <label class="row"><input type="checkbox" class="switch" id="ptyRemind"> Remind players whose sheet doesn’t match after a minute</label>
+          </div>
+        </details>
+      </section>
+      <section class="panel">
+        <h2>Voice commands <span class="v-state" id="vState" data-s="off">Off</span></h2>
+        <p class="muted small" style="margin:6px 0 0">Talk to your players as usual: “Cass, Rudy, but not Martin, you’re frightened”, “everyone takes 12 fire damage”, “scratch that”. Changes show up on the party and in the log below.</p>
+        <div class="stack" style="margin-top:10px">
+          <div class="hstack"><button class="primary" id="vStart">🎙 Start listening</button><div class="meter v-meter" aria-hidden="true"><i id="vLvl"></i></div></div>
+          <div class="err" id="vErr" role="alert"></div>
+          <fieldset class="seg-field"><legend class="small muted">Listening</legend>
+            <label class="row small"><input type="radio" name="vMode" value="hands"> Hands-free (always listening)</label>
+            <label class="row small"><input type="radio" name="vMode" value="ptt"> Push-to-talk</label>
+          </fieldset>
+          <fieldset class="seg-field"><legend class="small muted">When it hears a change</legend>
+            <label class="row small"><input type="radio" name="vAct" value="auto"> Do it right away (you can undo)</label>
+            <label class="row small"><input type="radio" name="vAct" value="suggest"> Suggest it, I’ll confirm</label>
+          </fieldset>
+          <div class="hstack"><span class="small">Key: <b id="vKey"></b></span><button class="small ghost" id="vKeyBtn">Change</button><button class="small" id="vHold" disabled>Hold to ignore</button></div>
+          <p class="muted small" style="margin:0"><span id="vKeyHelp"></span> Keys only work while this tab is in front; otherwise hold the button with the mouse.</p>
+          <details class="small"><summary>More settings</summary>
+            <div class="stack" style="margin-top:8px">
+              <label class="small muted">Microphone <select id="vMic"><option value="">Default microphone</option></select></label>
+              <label class="small muted">Sensitivity <input type="range" id="vSens" min="6" max="24" step="1" aria-label="How loud speech must be (lower picks up quieter speech)"></label>
+              <label class="row small"><input type="checkbox" class="switch" id="vShow"> Show what it heard in the log</label>
+              <p class="muted" style="margin:0">Clips go to Google Gemini (Flash-Lite) with your API key. Only speech is sent, cut at natural pauses. <span id="vCalls"></span></p>
+            </div>
+          </details>
+          <form class="hstack" id="vTypeForm"><input id="vType" type="text" maxlength="300" placeholder="Or type it: “Cass and Rudy take 8 cold damage”" aria-label="Type a command" style="flex:1"><button type="submit">Do it</button></form>
+          <h3 class="small" style="font-family:inherit;color:var(--gold);margin:6px 0 0">Changes</h3>
+          <ul class="v-log" id="vLog"></ul>
+          <h3 class="small" style="font-family:inherit;color:var(--gold);margin:6px 0 0">Party log</h3>
+          <ul class="v-log small" id="ptyLog"></ul>
+        </div>
+      </section>
+    </div>
+  </div>
+
   <div id="tabTable" role="tabpanel" aria-labelledby="tabBtnTable" hidden>
     <div class="table-wrap">
       <section class="panel">
@@ -311,6 +362,39 @@
         </form>
         <ul class="msg-log" id="msgLog"></ul>
         <p class="muted small">For long read-aloud text, use <b>Read-aloud</b> on the Soundboard tab.</p>
+      </section>
+    </div>
+    <div class="table-wrap two" style="margin-top:16px">
+      <section class="panel">
+        <h2>Writing in other languages <button class="small" id="lgNew">+ New</button></h2>
+        <p class="muted small" style="margin:6px 0 0">Letters, inscriptions and notes in Elvish, Draconic, Thieves’ Cant… Players whose character speaks the language read it; everyone else sees the script.</p>
+        <div class="lg-list stack" id="lgList"></div>
+        <div id="lgEd" class="stack" hidden>
+          <div class="hstack"><input id="lgTitle" type="text" maxlength="80" aria-label="Title" style="flex:1"><select id="lgLang" aria-label="Language" style="width:auto"></select></div>
+          <textarea id="lgText" maxlength="3000" rows="5" placeholder="What it says" aria-label="Text"></textarea>
+          <div class="letter-preview" id="lgPreview" aria-label="How it looks to players who can’t read it"></div>
+          <div class="stack"><span class="small muted">Who can read it</span><div id="lgReaders" class="stack"></div></div>
+          <div class="hstack"><select id="lgTo" style="width:auto" aria-label="Who sees it"><option value="all">Everyone</option></select><button class="primary" id="lgShow">Show to players</button><button id="lgHide" disabled>Hide</button><button class="ghost danger small" id="lgDel" style="margin-left:auto">Delete</button></div>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Puzzles <select id="pzNew" class="small" style="width:auto" aria-label="Make a new puzzle"><option value="">+ New puzzle…</option><option value="riddle">Riddle</option><option value="lock">Combination lock</option><option value="order">Put in order</option><option value="lights">Light the runes</option></select></h2>
+        <p class="muted small" style="margin:6px 0 0">The party solves it together on their screens. Answers stay on your screen.</p>
+        <div class="stack" id="pzList"></div>
+        <div id="pzEd" class="stack" hidden>
+          <input id="pzTitle" type="text" maxlength="80" aria-label="Puzzle title">
+          <textarea id="pzPrompt" maxlength="1000" rows="3" placeholder="What players see: the riddle, the inscription, the clue…" aria-label="Puzzle text"></textarea>
+          <div id="pzFields" class="stack"></div>
+          <input id="pzSuccess" type="text" maxlength="300" placeholder="When solved (optional): “The door grinds open…”" aria-label="Message when solved">
+          <div class="hstack"><select id="pzTo" style="width:auto" aria-label="Who gets it"><option value="all">Everyone</option></select><button class="primary" id="pzShow">Show to players</button><button id="pzEnd" disabled>Close on their screens</button><button class="ghost danger small" id="pzDel" style="margin-left:auto">Delete</button></div>
+          <div id="pzLive" class="pz-live stack" hidden>
+            <div class="small muted" id="pzAnswer"></div>
+            <div id="pzLiveView"></div>
+            <ul class="v-log small" id="pzLog"></ul>
+            <form class="hstack" id="pzHintForm"><input id="pzHint" type="text" maxlength="200" placeholder="Give a hint" aria-label="Hint" style="flex:1"><button type="submit">Send hint</button></form>
+            <div class="hstack"><button class="small" id="pzReset">Reset</button><button class="small" id="pzSolve">Solve it for them</button></div>
+          </div>
+        </div>
       </section>
     </div>
   </div>
@@ -356,6 +440,7 @@
           <label class="row small" id="recKeepRow"><input type="checkbox" class="switch" id="recKeep"> Also keep a copy in this browser</label>
         </div>
         <p class="muted small" id="recNoFolder" hidden>This browser can’t save straight to a folder. Recordings stay in the browser until you download them. Chrome, Edge and Opera can.</p>
+        <label class="row small"><input type="checkbox" class="switch" id="recAutoTx"> Transcribe as I go (needs a Gemini key)</label>
         <details class="small muted"><summary>Tips for good podcast audio</summary>
           <p>Everyone on headphones stops the table’s sound and other voices leaking into each mic. Players can tick “I’m wearing headphones” for better quality.</p>
           <p>Each source becomes its own track, plus a full mix and a mix without music (for adding your own music later). Players who share their mic also send a better-quality “studio” track at the end. Use those in your editor if they sound better.</p>
@@ -554,5 +639,10 @@
 <script src="mood.js"></script>
 <script src="runsheet.js"></script>
 <script src="backup.js"></script>
+<script src="pz.js"></script>
+<script src="party.js"></script>
+<script src="voice.js"></script>
+<script src="puzzles.js"></script>
+<script src="lang.js"></script>
 </body>
 </html>
