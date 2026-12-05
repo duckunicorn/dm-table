@@ -37,10 +37,33 @@ Plan the session as a list of **beats** ("Arrival at Saltmarsh", "Ambush at the 
 
 During play, press **Go** on a beat (or **N** for the next one) and the scene, handout and read-aloud all happen at once. If you're recording, it also marks a chapter. A bar under the tabs shows the current beat, its timer and the next beat on every tab. Finished beats are ticked off with the time they took. **Import from a note** turns a note's headings into beats: lines starting with `>` become read-aloud text and `[[links]]` become linked notes. Keep as many run sheets as you like; each campaign has its own.
 
-## Handouts & messages tab
+## Party tab
+
+- **Characters from D&D Beyond:** paste each player's character link. The panel shows HP (and temporary HP), conditions, languages, resistances and death saves, read from their sheet every few seconds. Each character must be set to **Public** on D&D Beyond (Character Settings → Character Privacy). Characters without D&D Beyond can be added by hand, and their HP is tracked here.
+- **Linking players:** pick which player plays each character (it links automatically if they join with the character's name). Linked players see their character's HP and conditions at the top of their screen.
+- **HP checks:** when you announce damage, healing or temporary HP, the panel works out what the sheet should say (temporary HP first, resistances halved, immunities ignored) and watches for the player to update it. If their sheet doesn't match after a minute, they get a reminder that explains the numbers. **Sheet is right** dismisses a check.
+- **Conditions** you announce are tracked here (sheets can't be written to), next to any the player set on their own sheet (marked ⓓ).
+
+### Voice commands
+
+Talk to the players as usual and the party follows along: "Cass, Rudy, but not Martin, you're frightened", "everyone takes 12 fire damage, half if you saved", "Milo, you're no longer prone", "Rudy gets 8 temporary hit points", "scratch that".
+
+- **Hands-free** listens all the time. Hold the key (` by default, changeable) or the **Hold to ignore** button while you joke or go off-topic: nothing you say then is acted on. **Push-to-talk** only listens while you hold it.
+- **Do it right away** applies changes at once (each has **Undo**); **Suggest it** waits for you to confirm.
+- Players hear everything as normal and nothing is cut from the recording.
+- Add nicknames under **Also called** so it knows who "Cass" is. You can also type a command instead of saying it.
+- Speech is cut at natural pauses and sent to Google Gemini (Flash-Lite) with your API key. Keys only work while the DM tab is in front.
+
+### The D&D Beyond relay
+
+D&D Beyond doesn't let web pages read character sheets, so the DM screen reads them through a tiny Cloudflare Worker (free). The code is in `relay/worker.js`: it only fetches public sheets and only answers your site. To set one up: in the Cloudflare dashboard, go to Workers & Pages → Create → Start with Hello World, deploy it, choose **Edit code**, replace the code with `relay/worker.js` (change the site address at the top if yours differs), deploy, and paste the Worker's address into **Party → D&D Beyond connection**.
+
+## Handouts & puzzles tab
 
 - **Handouts:** drop, paste or choose pictures (maps, NPC portraits, letters, items) and give each a name and description. Search them by either. **Show to players** pops the picture up on everyone's screen, or on one player's. Players can zoom in, close it, and reopen anything you've shown from a strip of thumbnails. **Hide from players** takes it away. The description is for you and the AI; players only see it if you tick **Show the description**. Big photos are shrunk to 2000 pixels so they arrive quickly. Handouts stay in this browser, per campaign.
 - **Messages:** send a line to everyone, or **whisper** it to one player. It pops up on their screen, and the others never see it.
+- **Writing in other languages:** letters, inscriptions and notes in Elvish, Dwarvish, Draconic, Infernal, Thieves' Cant and more. Players whose character speaks the language (from D&D Beyond, or ticked by you) read the text; everyone else sees it written in the language's script, and the real words never reach their device. Tick a player later (after Comprehend Languages or a good check) and their copy turns readable.
+- **Puzzles:** riddles (typed answers, forgiving about wording), combination locks (numbers, letters, runes, elements, moon phases or colours), put-in-order puzzles and "light the runes" grids. The party solves them together on their screens while you watch attempts live, send hints, reset or solve it for them. Answers never leave your screen. Solving one sets off a magic flash and, if you're recording, marks a highlight.
 
 ## Recording (for a podcast)
 
@@ -52,6 +75,7 @@ During play, press **Go** on a beat (or **N** for the next one) and the scene, h
 - **Studio tracks:** players who share their mic also record themselves in better quality on their own device and send that file when you stop. Use it in place of their live track if it sounds better. Players should keep the page open until it says it arrived.
 - **Save to a folder:** in Chrome, Edge or Opera, **Choose folder…** and each session is written into its own subfolder while you record, with a copy in the browser as backup (untick **Also keep a copy in this browser** to free the space once it's safely saved). Otherwise recordings stay in the browser until you download them; clearing browsing data deletes them.
 - **Exports:** **Download all (.zip)** or the folder contains every track, `timeline.txt` (where each track starts), markers and cuts as Audacity labels (File → Import → Labels), `chapters.txt`, a CSV of every marker, and the music log. Files are WebM/Opus, which Audacity, Reaper, Descript and most editors open.
+- **Transcribe as I go:** with a Gemini key, each 5-minute stretch is transcribed in the background while you play (voice commands go first), so the transcript is ready when you stop. When voice commands were listening, your own lines are reused rather than sent twice.
 - **Transcript, show notes and recap:** with a Gemini key, **Make transcript** sends each speaker's speech (silences trimmed) to Gemini and builds a transcript with names and times. **Show notes & recap** then writes title ideas, a summary, chapters, memorable quotes, clip ideas, loose threads and a "Previously on…" script to read at the next session, saved as a note in **Sessions**.
 - Ask everyone before you publish. Music from Spotify or most commercial tracks can't go into a published podcast, so use music you have the rights to.
 
