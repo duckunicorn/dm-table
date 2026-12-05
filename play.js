@@ -34,6 +34,9 @@
   };
   const setConn = (ok, txt) => { $('#conn').className = 'dot' + (ok ? ' on' : ''); $('#connTxt').textContent = txt; };
   const send = m => { if (conn && conn.open) conn.send(m); };
+  // other parts of the player page (playx.js) listen for their own messages
+  const handlers = {};
+  TT.play = { send, toast, on: (t, fn) => { (handlers[t] ||= []).push(fn); }, name: () => name };
   function need(id) { if (asked.has(id) || !conn?.open) return; asked.add(id); send({ t: 'need', id }); }
 
   // ---------- connection to the DM's screen ----------
@@ -131,6 +134,7 @@
     else if (d.t === 'up.ok') upDone(d.tid);
     else if (d.t === 'check' && typeof d.id === 'string') micCheckReply(d.id);
     else if (d.t === 'fx' && TT.now() - (d.at || 0) < 4000) fx.moment(String(d.kind), document.querySelector('.player'));
+    else if (handlers[d.t]) handlers[d.t].forEach(fn => { try { fn(d); } catch (e) { console.warn(e); } });
     else if (d.t === 'file' && isLocal(d.id) && d.data) {
       if (!files.has(d.id)) files.set(d.id, URL.createObjectURL(new Blob([d.data], { type: d.mime || 'audio/mpeg' })));
       if (d.cat === 'sfx') engine.preload([d.id]);
