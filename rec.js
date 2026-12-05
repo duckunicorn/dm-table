@@ -305,7 +305,7 @@ registerProcessor('tt-gate',G)`;
         c.dur = Date.now() - session.started - c.t0;
         if (c.voiced >= 1500 && c.parts.length) {
           const blob = new Blob(c.parts, { type: (mr.mimeType || 'audio/webm').split(';')[0] });
-          try { await DB.putChunk('tx-' + c.id, 0, blob); session.tx.chunks.push({ id: c.id, speaker: c.speaker, t0: c.t0, dur: c.dur, voiced: c.voiced }); saveSession(session); } catch {}
+          try { const e = { id: c.id, speaker: c.speaker, dm: ch.kind === 'dm', t0: c.t0, dur: c.dur, voiced: c.voiced }; await DB.putChunk('tx-' + c.id, 0, blob); session.tx.chunks.push(e); saveSession(session); autoTx(session, e); } catch {}
         }
       };
       mr.start();
@@ -670,48 +670,75 @@ registerProcessor('tt-gate',G)`;
   const b64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
   const names = () => (TT.notes?.campaignNotes?.() || []).filter(n => /NPCs|Locations|Factions/.test(n.cat)).map(n => n.title).slice(0, 120);
   let txBusy = false;
-  async function transcribe(s) {
-    if (txBusy) { toast('Already working on a transcript.'); return; }
-    if (!TT.ai?.hasKey()) { toast('Add a Gemini API key first (Notes & AI → ⚙).'); return; }
-    txBusy = true; s._txStatus = 'Starting…'; renderList();
-    const speakers = [...new Set(s.tracks.filter(t => VOICE(t.kind)).map(t => t.name))];
-    const glossary = names();
-    const todo = (s.tx?.chunks || []).filter(c => !c.lines).sort((a, b) => a.t0 - b.t0);
-    let done = (s.tx?.chunks || []).length - todo.length, failed = 0;
-    for (const c of todo) {
-      s._txStatus = `Transcribing ${done + 1} of ${s.tx.chunks.length}…`; renderList();
-      try {
-        const blob = (await DB.chunks('tx-' + c.id))[0]?.blob;
-        const w = blob && await toWav16k(blob);
-        if (!w) { c.lines = []; done++; await saveSession(s); continue; }
-        const prompt = `This is one person, "${c.speaker}", speaking at a tabletop role-playing game session (Dungeons & Dragons). Other voices may be faintly audible: ignore them. Transcribe only ${c.speaker}'s speech, word for word, in the language spoken.
-Return a JSON array of utterances: [{"t": seconds from the start of this clip, "text": "..."}]. Keep each utterance to a sentence or two. If nothing is said, return [].
-Names that may come up: ${[...speakers, ...glossary].join(', ') || 'none'}.`;
-        let text = null;
-        for (let attempt = 0; attempt < 4 && text == null; attempt++) {
-          try {
-            text = await TT.ai.generate({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: await b64(w.wav) } }, { text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
-          } catch (e) {
-            if ((e.status === 429 || e.status >= 500) && attempt < 3) { s._txStatus = 'Gemini is busy, waiting a moment…'; renderList(); await sleep(20000 * (attempt + 1)); }
-            else throw e;
-          }
-        }
-        let arr = []; try { arr = JSON.parse(text || '[]'); } catch { arr = []; }
-        c.lines = (Array.isArray(arr) ? arr : []).filter(u => u && typeof u.text === 'string' && u.text.trim()).map(u => ({ t: Math.round(c.t0 + w.toSrc(Number(u.t) || 0) * 1000), text: u.text.trim().slice(0, 2000) }));
-        done++;
-        await saveSession(s);
-        await sleep(1500);   // stay well under the free tier's rate limit
-      } catch (e) { failed++; s._txStatus = 'Problem: ' + e.message; renderList(); await sleep(3000); }
+  // Transcribe one 5-minute piece of one speaker. Your own lines come from voice listening when it heard all of it.
+  async function transcribeOne(s, c, quiet) {
+    if (c.dm && TT.voice?.linesBetween) {
+      const vl = TT.voice.linesBetween(s.started + c.t0, s.started + c.t0 + (c.dur || 0));
+      if (vl) { c.lines = vl.map(l => ({ t: Math.max(c.t0, l.t - s.started), text: l.text })); c.fromVoice = true; await saveSession(s); return true; }
     }
+    const speakers = [...new Set(s.tracks.filter(t => VOICE(t.kind)).map(t => t.name))];
+    const blob = (await DB.chunks('tx-' + c.id))[0]?.blob;
+    const w = blob && await toWav16k(blob);
+    if (!w) { c.lines = []; await saveSession(s); return true; }
+    const prompt = `This is one person, "${c.speaker}", speaking at a tabletop role-playing game session (Dungeons & Dragons). Other voices may be faintly audible: ignore them. Transcribe only ${c.speaker}'s speech, word for word, in the language spoken.
+Return a JSON array of utterances: [{"t": seconds from the start of this clip, "text": "..."}]. Keep each utterance to a sentence or two. If nothing is said, return [].
+Names that may come up: ${[...speakers, ...names()].join(', ') || 'none'}.`;
+    let text = null;
+    for (let attempt = 0; attempt < 4 && text == null; attempt++) {
+      try {
+        text = await TT.ai.generate({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: await b64(w.wav) } }, { text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+      } catch (e) {
+        if ((e.status === 429 || e.status >= 500) && attempt < 3) { if (!quiet) { s._txStatus = 'Gemini is busy, waiting a moment…'; renderList(); } await sleep(20000 * (attempt + 1)); }
+        else throw e;
+      }
+    }
+    let arr = []; try { arr = JSON.parse(text || '[]'); } catch { arr = []; }
+    c.lines = (Array.isArray(arr) ? arr : []).filter(u => u && typeof u.text === 'string' && u.text.trim()).map(u => ({ t: Math.round(c.t0 + w.toSrc(Number(u.t) || 0) * 1000), text: u.text.trim().slice(0, 2000) }));
+    await saveSession(s);
+    return true;
+  }
+  function mergeLines(s) {
     const lines = [];
     for (const c of s.tx.chunks) for (const l of c.lines || []) lines.push({ t: l.t, speaker: c.speaker, text: l.text });
     lines.sort((a, b) => a.t - b.t);
     s.tx.lines = lines;
+    return lines;
+  }
+  async function transcribe(s) {
+    if (txBusy) { toast('Already working on a transcript.'); return; }
+    if (!TT.ai?.hasKey()) { toast('Add a Gemini API key first (Notes & AI → ⚙).'); return; }
+    txBusy = true; s._txStatus = 'Starting…'; renderList();
+    const todo = (s.tx?.chunks || []).filter(c => !c.lines).sort((a, b) => a.t0 - b.t0);
+    let done = (s.tx?.chunks || []).length - todo.length, failed = 0;
+    for (const c of todo) {
+      s._txStatus = `Transcribing ${done + 1} of ${s.tx.chunks.length}…`; renderList();
+      try { await transcribeOne(s, c); done++; if (!c.fromVoice) await sleep(1500); }   // stay well under the free tier's rate limit
+      catch (e) { failed++; s._txStatus = 'Problem: ' + e.message; renderList(); await sleep(3000); }
+    }
+    const lines = mergeLines(s);
     s._txStatus = failed ? `${failed} piece${failed === 1 ? '' : 's'} couldn’t be transcribed. Click again to retry them.` : '';
     await saveSession(s);
     try { await writeExtras(s); } catch {}
     txBusy = false; renderList();
     toast(lines.length ? `Transcript ready: ${lines.length} lines` : 'No speech found to transcribe.');
+  }
+  // While recording: transcribe each piece in the background as soon as it's saved. Voice commands go first.
+  const autoQ = []; let autoBusy = false;
+  function autoTx(s, c) { if (!$('#recAutoTx').checked || !TT.ai?.hasKey()) return; autoQ.push({ s, c }); runAuto(); }
+  async function runAuto() {
+    if (autoBusy) return;
+    autoBusy = true;
+    while (autoQ.length) {
+      while (TT.voice?.busy?.()) await sleep(1500);
+      if (txBusy) { await sleep(5000); continue; }
+      const { s, c } = autoQ.shift();
+      if (c.lines) continue;
+      try { await transcribeOne(s, c, true); mergeLines(s); await saveSession(s); if (s.ended) { try { await writeExtras(s); } catch {} } }
+      catch (e) { if (e.status === 429) { autoQ.unshift({ s, c }); await sleep(60000); } }
+      renderListSoon();
+      if (!c.fromVoice) await sleep(4000);
+    }
+    autoBusy = false;
   }
   async function showNotes(s) {
     if (!s.tx?.lines?.length) { toast('Make the transcript first.'); return; }
@@ -883,6 +910,8 @@ Return JSON with these fields:
   $('#recCheck').addEventListener('click', runCheck);
   $('#recFolderBtn').addEventListener('click', chooseFolder);
   $('#recKeep').checked = store.get('tt.rec.keep', true);
+  $('#recAutoTx').checked = store.get('tt.rec.autotx', true);
+  $('#recAutoTx').addEventListener('change', e => store.set('tt.rec.autotx', e.target.checked));
   $('#recKeep').addEventListener('change', e => store.set('tt.rec.keep', e.target.checked));
   $('#mixer').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
