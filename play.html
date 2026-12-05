@@ -14,6 +14,7 @@
   <div class="top">
     <span class="pill"><span class="dot" id="conn"></span><span id="connTxt">Not joined yet</span></span>
     <span class="pill rec-note" id="recNote" hidden title="The DM is recording this session"><span class="dot live"></span><span id="recNoteTxt">Recording</span></span>
+    <div class="me-bar" id="meBar" hidden aria-live="polite"></div>
     <span class="pill">Table <span class="code" id="codeLbl">····</span></span>
   </div>
 
@@ -51,6 +52,8 @@
     </div>
     <label class="row small muted"><input type="checkbox" class="switch" id="wake" checked> Keep screen on</label>
     <label class="row small muted" title="Rain, fog, lightning and other effects the DM adds"><input type="checkbox" class="switch" id="fxOn" checked> Screen effects</label>
+    <button class="small" id="letterOpen" hidden>📜 Writing</button>
+    <button class="small" id="pzOpen" hidden>🧩 Puzzle</button>
     <a href="./" class="small">Leave</a>
   </div>
 </div>
@@ -92,6 +95,31 @@
   </div>
 </div>
 
+<div class="banner msg hidden" id="remind" role="alertdialog" aria-live="assertive">
+  <div class="scroll-card whisper">
+    <div class="from">Check your hit points</div>
+    <div class="text" id="remindText"></div>
+    <button id="remindOk">Done</button>
+  </div>
+</div>
+
+<div class="ho hidden" id="letter" role="dialog" aria-labelledby="letterTitle">
+  <div class="ho-inner letter-card">
+    <div class="from" id="letterLang"></div>
+    <h2 id="letterTitle"></h2>
+    <div class="letter-text" id="letterText"></div>
+    <button id="letterClose">Close</button>
+  </div>
+</div>
+
+<div class="ho hidden" id="pzBox" role="dialog" aria-label="Puzzle from the DM">
+  <div class="ho-inner pz-card">
+    <div class="from">A puzzle from the Dungeon Master</div>
+    <div id="pzView"></div>
+    <button id="pzClose">Put it aside</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
@@ -99,5 +127,7 @@
 <script src="common.js"></script>
 <script src="fx.js"></script>
 <script src="play.js"></script>
+<script src="pz.js"></script>
+<script src="playx.js"></script>
 </body>
 </html>
