@@ -60,11 +60,10 @@
 
   // ---------- import beats from a note's headings ----------
   // "## Heading" starts a beat, "> quoted lines" become read-aloud text, everything else becomes the DM's notes.
-  function fromNote(title) {
-    const n = TT.notes?.byTitle?.(title); if (!n) { toast('Couldn’t find that note.'); return; }
-    const lines = String(n.body || '').split('\n');
+  function parseHeadings(text) {
+    const lines = String(text || '').split('\n');
     const levels = lines.map(l => (l.match(/^(#{1,4})\s+\S/) || [])[1]?.length).filter(Boolean);
-    if (!levels.length) { toast('That note has no headings to turn into beats.'); return; }
+    if (!levels.length) return null;
     // use ## if the note has a single # title on top, otherwise the highest level present
     let lvl = Math.min(...levels);
     if (levels.filter(x => x === lvl).length === 1 && levels.some(x => x > lvl)) lvl = Math.min(...levels.filter(x => x > lvl));
@@ -80,11 +79,68 @@
     out.forEach(x => { x.notes = x.notes.trim(); x.read = x.read.trim(); x.sendRead = false;
       const links = [...x.notes.matchAll(/\[\[([^\]]+)\]\]/g)].map(m => m[1]); x.links = [...new Set(links)].join(', ');
       const sc = TT.dm.scenes().find(s => new RegExp('\\b' + s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(x.title)); if (sc) x.scene = sc.name; });
+    return out;
+  }
+  function fromNote(title) {
+    const n = TT.notes?.byTitle?.(title); if (!n) { toast('Couldn’t find that note.'); return; }
+    const out = parseHeadings(n.body);
+    if (!out) { toast('That note has no headings to turn into beats.'); return; }
     const empty = sheet() && !sheet().beats.length ? sheet() : null;   // reuse an empty sheet rather than leaving it behind
     const s = empty || newSheet(n.title, true);
     s.name = n.title.slice(0, 60); s.cur = null; s.started = null;
     s.beats = out; save(); sel = out[0]?.id || null; render();
     toast(`Made ${out.length} beat${out.length === 1 ? '' : 's'} from “${n.title}”`);
+  }
+
+  // ---------- plans from the AI planner (planner.js) or pasted from another AI ----------
+  // plan: { title, beats: [{ title, minutes, scene, handout, read_aloud, notes, linked_notes, sound_idea }] }
+  const lc = x => String(x || '').trim().toLowerCase();
+  function toBeat(x) {
+    if (!x || typeof x !== 'object') return null;
+    const b = blankBeat(String(x.title || '').trim() || 'Untitled beat');
+    b.mins = Math.max(0, Math.min(600, Math.round(Number(x.minutes ?? x.mins) || 0)));
+    const sc = TT.dm.scenes().find(s => lc(s.name) === lc(x.scene));
+    if (sc) b.scene = sc.name;
+    const ho = (TT.handouts?.list() || []).find(h => lc(h.name) === lc(x.handout));
+    if (ho) b.handout = ho.id;
+    b.read = String(x.read_aloud ?? x.read ?? '').trim().slice(0, 600);
+    const extra = [];
+    if (!sc && (x.sound_idea || x.scene)) extra.push(`🎵 Sound idea: ${String(x.sound_idea || x.scene).trim()}`);
+    if (!ho && x.handout) extra.push(`🖼 Handout idea: ${String(x.handout).trim()}`);
+    b.notes = [String(x.notes || '').trim(), ...extra].filter(Boolean).join('\n\n').slice(0, 5000);
+    const links = Array.isArray(x.linked_notes) ? x.linked_notes : String(x.linked_notes || x.links || '').split(',');
+    b.links = [...new Set(links.map(t => String(t).trim()).filter(Boolean))].join(', ').slice(0, 400);
+    return b;
+  }
+  const snap = s => JSON.parse(JSON.stringify({ id: s.id, name: s.name, beats: s.beats, cur: s.cur }));
+  // Puts a plan's beats on a run sheet: target is a sheet id, or null for a new sheet (an empty one is reused).
+  // Beats that keep their title keep their progress. Returns { id, undo } or null.
+  function applyPlan(plan, target) {
+    const beats = (Array.isArray(plan) ? plan : plan?.beats || []).slice(0, 40).map(toBeat).filter(Boolean);
+    if (!beats.length) return null;
+    let s = target ? data.sheets.find(x => x.id === target) : null;
+    if (!s) { const cur = sheet(); s = cur && !cur.beats.length ? cur : newSheet(plan.title || 'Next session', true); }
+    const undo = snap(s);
+    const old = new Map(s.beats.map(b => [lc(b.title), b]));
+    for (const b of beats) {
+      const o = old.get(lc(b.title)); if (!o) continue;
+      Object.assign(b, { id: o.id, done: o.done, spent: o.spent, startedAt: o.startedAt, showHo: o.showHo, sendRead: o.sendRead });
+    }
+    if (!beats.some(b => b.id === s.cur)) s.cur = null;
+    if (plan.title) s.name = String(plan.title).slice(0, 60);
+    s.beats = beats; data.sel = s.id; save();
+    sel = beats[0].id; render();
+    return { id: s.id, undo };
+  }
+  function restore(u) {
+    const s = data.sheets.find(x => x.id === u?.id); if (!s) return false;
+    Object.assign(s, { name: u.name, beats: u.beats, cur: u.cur }); data.sel = s.id; sel = null; save(); render();
+    return true;
+  }
+  // a run sheet in the plan format, for the AI to read
+  function planOf(id) {
+    const s = data.sheets.find(x => x.id === id); if (!s) return null;
+    return { title: s.name, beats: s.beats.map(b => ({ title: b.title, minutes: b.mins || 0, scene: b.scene || '', handout: TT.handouts?.get(b.handout)?.name || '', read_aloud: b.read || '', notes: b.notes || '', linked_notes: String(b.links || '').split(',').map(t => t.trim()).filter(Boolean) })) };
   }
 
   // ---------- rendering ----------
@@ -225,6 +281,6 @@
   window.addEventListener('campaignchange', () => { load(); render(); });
   window.addEventListener('tabchange', e => { if (e.detail === 'run') renderEditor(); });
 
-  TT.runsheet = { next, go, data: () => data };
+  TT.runsheet = { next, go, data: () => data, current: () => sheet(), applyPlan, restore, planOf, parseHeadings, select: id => { if (data.sheets.some(x => x.id === id)) { data.sel = id; sel = null; save(); render(); } } };
   load(); render();
 }
