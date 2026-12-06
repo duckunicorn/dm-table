@@ -160,10 +160,10 @@
     properties: {
       transcript: { type: 'STRING' },
       commands: { type: 'ARRAY', items: { type: 'OBJECT', required: ['op', 'quote'], properties: {
-        op: { type: 'STRING', enum: ['condition_add', 'condition_remove', 'damage', 'heal', 'temp_hp', 'undo'] },
+        op: { type: 'STRING', enum: ['condition_add', 'condition_remove', 'damage', 'heal', 'set_hp', 'temp_hp', 'undo'] },
         targets: { type: 'ARRAY', items: { type: 'STRING' } },
         condition: { type: 'STRING' }, level: { type: 'INTEGER' }, amount: { type: 'INTEGER' },
-        damage_type: { type: 'STRING' }, half: { type: 'BOOLEAN' }, quote: { type: 'STRING' },
+        damage_type: { type: 'STRING' }, half: { type: 'BOOLEAN' }, to_full: { type: 'BOOLEAN' }, quote: { type: 'STRING' },
       } } },
     },
   };
@@ -173,7 +173,9 @@
 Pick out only clear, definite changes the DM declares about the player characters in the roster:
 - a condition starting or ending (${TT.party.CONDS.join(', ')}; exhaustion has levels 1-6),
 - damage a character takes (amount; damage type if said: ${TT.party.DMG.join(', ')}; half=true only if the DM says they take half),
-- healing, or temporary hit points,
+- healing (amount), or healing back to full / max hit points (op "heal" with to_full=true and no amount),
+- setting hit points to a number ("you're at 30 hit points", "you drop to 0", "you're at 1 HP": op "set_hp", amount = the new HP),
+- temporary hit points,
 - "scratch that", "undo that", "never mind, that's wrong" right after a change: op "undo".
 Leave out: questions ("are you frightened?"), possibilities ("if you fail you'll be..."), rules talk, recaps of earlier sessions, anything about monsters or NPCs, damage the players deal, and anything said by players.
 Names: match each name the DM uses to a roster character (they use first names, nicknames and player names). "Everyone", "you all", "the party" means every character; "everyone but X" or "X, Y, but not Z" leaves those out. Put the roster "name" in targets, one entry per character.
@@ -233,7 +235,7 @@ Return JSON: "transcript" is what the DM ${spoken ? 'said' : 'wrote'} (empty if 
   }
   function describe(c) {
     const names = c.targets.map(k => TT.party.roster().find(x => x.key === k)?.name.replace(/^Copy of\s+/i, '').split(' ')[0]).join(', ');
-    return c.op === 'condition_add' ? `${names}: ${c.condition}` : c.op === 'condition_remove' ? `${names}: no longer ${c.condition}` : c.op === 'damage' ? `${names}: ${c.amount}${c.damage_type ? ' ' + c.damage_type : ''} damage${c.half ? ' (half)' : ''}` : c.op === 'heal' ? `${names}: heal ${c.amount}` : `${names}: ${c.amount} temp HP`;
+    return c.op === 'condition_add' ? `${names}: ${c.condition}` : c.op === 'condition_remove' ? `${names}: no longer ${c.condition}` : c.op === 'damage' ? `${names}: ${c.amount}${c.damage_type ? ' ' + c.damage_type : ''} damage${c.half ? ' (half)' : ''}` : c.op === 'heal' ? (c.to_full ? `${names}: heal to full` : `${names}: heal ${c.amount}`) : c.op === 'set_hp' ? `${names}: set to ${c.amount} HP` : `${names}: ${c.amount} temp HP`;
   }
   function undoGroup(g) {
     if (g.state !== 'applied') return;
