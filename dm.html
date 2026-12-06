@@ -54,6 +54,7 @@
         <h2>Run sheet</h2>
         <div class="hstack" style="margin-top:8px"><select id="runSel" aria-label="Run sheet" style="flex:1"></select><button class="small" id="runNew">New</button></div>
         <div class="hstack small"><button class="ghost small" id="runRename">Rename</button><button class="ghost small" id="runImport">Import from a note…</button><button class="ghost small" id="runReset">Start over</button><button class="ghost small danger" id="runDel">Delete</button></div>
+        <div class="hstack small"><button class="small primary" id="planBtn">✨ Plan with AI</button><button class="small" id="extBtn">Use another AI…</button><button class="small ghost" id="extUndo" hidden>Undo import</button></div>
         <div id="runImportBox" class="stack" hidden>
           <p class="muted small" style="margin:0">Each heading becomes a beat. Lines starting with “&gt;” become read-aloud text, and [[links]] become linked notes.</p>
           <div class="hstack"><select id="runImportSel" style="flex:1" aria-label="Note to import"></select><button class="small primary" id="runImportGo">Make beats</button></div>
@@ -64,6 +65,24 @@
         <p class="muted small" style="margin:0">On this tab, N goes to the next beat and P to the previous one.</p>
       </section>
       <section class="panel beat-panel">
+        <div id="planBox" class="plan-box stack" hidden>
+          <div class="hstack"><h2 style="flex:1;margin:0">✨ Plan with AI</h2><button class="ghost small" data-planclose type="button">Close</button></div>
+          <div class="hstack"><label class="small muted" style="flex:1;display:flex;gap:6px;align-items:center">Put the plan in <select id="planInto" style="flex:1;min-width:0"></select></label><button class="ghost small" id="planNew" type="button">New chat</button></div>
+          <div class="plan-log" id="planLog" aria-live="polite"></div>
+          <form class="stack" id="planForm">
+            <textarea id="planIn" rows="3" maxlength="4000" placeholder="e.g. The party reaches the village. I want a tense arrival, a mystery at the inn and one short fight. We play about 3 hours." aria-label="Message to the planner"></textarea>
+            <div class="hstack"><button class="primary small" id="planSend" type="submit">Send</button><button class="small ghost" id="planStop" type="button" hidden>Stop</button><span class="muted small">Uses your Gemini key and reads your notes and party. Enter sends.</span></div>
+          </form>
+        </div>
+        <div id="extBox" class="plan-box stack" hidden>
+          <div class="hstack"><h2 style="flex:1;margin:0">Plan with another AI</h2><button class="ghost small" data-planclose type="button">Close</button></div>
+          <p class="small" style="margin:0"><b>1.</b> Copy this prompt into ChatGPT, Claude or any other AI and plan the session there. It tells the AI about your game and how to format the plan.</p>
+          <textarea id="extPrompt" rows="6" readonly aria-label="Prompt for another AI"></textarea>
+          <div class="hstack"><button class="small primary" id="extCopy" type="button">Copy prompt</button><label class="row small"><input type="checkbox" class="switch" id="extNotes" checked> Include my notes</label><span class="muted small" id="extSize"></span></div>
+          <p class="small" style="margin:0"><b>2.</b> When you’re happy with the plan, paste the AI’s final answer here.</p>
+          <textarea id="extIn" rows="5" placeholder="Paste the AI’s answer (the part with the JSON block)" aria-label="The other AI’s answer"></textarea>
+          <div class="hstack"><label class="small muted" style="display:flex;gap:6px;align-items:center">Into <select id="extInto"></select></label><button class="small primary" id="extGo" type="button">Make beats</button></div>
+        </div>
         <div class="empty-big" id="beatEmpty"><div><p style="font-size:18px;margin:0 0 8px">Plan the session as beats.</p><p class="muted" style="margin:0">Each beat can set a scene (music, ambience and weather), show a handout, keep your read-aloud text and notes, and link to NPC notes. During play, press Go and it all happens at once.</p></div></div>
         <div id="beatEd" hidden>
           <div class="hstack beat-head">
@@ -667,5 +686,6 @@
 <script src="puzzles.js"></script>
 <script src="lang.js"></script>
 <script src="vcues.js"></script>
+<script src="planner.js"></script>
 </body>
 </html>
