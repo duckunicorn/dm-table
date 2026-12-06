@@ -327,7 +327,11 @@
     try {
       const phones = $('#micPhones').checked;
       store.set('tt.phones', phones);
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: !phones, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      // With headphones, ask for the plain mic: on Android any voice processing switches the device into
+      // "phone call" audio, which makes the music and effects sound flat and quiet.
+      const audio = phones ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+                           : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+      micStream = await navigator.mediaDevices.getUserMedia({ audio });
       micStream.getAudioTracks()[0].addEventListener('ended', unshareMic);
       callMic(); startMicMeter();
     } catch (e) { $('#micErr').textContent = e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in your browser’s address bar and try again.' : 'Couldn’t open your microphone: ' + (e.message || e.name); micStream = null; }
