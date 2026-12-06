@@ -251,6 +251,19 @@
         <h2>Players</h2>
         <ul id="players"></ul>
       </section>
+
+      <section class="panel" id="vcPanel">
+        <h2>Voice cues <span class="v-state" id="vcState" data-s="off">Off</span></h2>
+        <p class="muted small" style="margin:6px 0 0">Say a trigger phrase and it plays, like “roll initiative” starting your combat scene. Uses voice listening from the Party tab. Holding the ignore key keeps it quiet.</p>
+        <div class="hstack" id="vcOff" hidden style="margin-top:8px"><span class="small warn" style="flex:1">Listening is off, so cues won’t play.</span><button class="small" id="vcListen">Start listening</button></div>
+        <div class="stack" id="vcList" style="margin-top:10px"></div>
+        <form class="stack" id="vcForm" style="margin-top:10px">
+          <input id="vcWords" type="text" maxlength="200" placeholder="Trigger words: roll initiative, roll for initiative" aria-label="Trigger words (separate options with commas)">
+          <div class="hstack"><select id="vcType" style="width:auto" aria-label="What it does"></select><select id="vcRef" style="flex:1;min-width:0" aria-label="What to play"></select><input id="vcLink" type="text" placeholder="Spotify link" aria-label="Spotify link" style="flex:1;min-width:0" hidden></div>
+          <div class="muted small" id="vcHint"></div>
+          <button class="small primary" type="submit" style="justify-self:start">Add cue</button>
+        </form>
+      </section>
     </div>
 
     <div class="col">
@@ -653,5 +666,6 @@
 <script src="voice.js"></script>
 <script src="puzzles.js"></script>
 <script src="lang.js"></script>
+<script src="vcues.js"></script>
 </body>
 </html>
