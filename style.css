@@ -155,7 +155,19 @@ label.row { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .95fr); gap: 14px; align-items: start; }
 @media (max-width: 1250px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .grid { grid-template-columns: minmax(0, 1fr); } .now { grid-template-columns: minmax(0, 1fr); } .now .ctrls { justify-content: flex-start; } }
-.col { display: grid; gap: 14px; }
+.col { display: grid; gap: 14px; align-content: start; }
+/* narrower screens: two evenly filled columns, then one */
+@media (max-width: 1250px) {
+  #tabSound .grid { display: block; column-count: 2; column-gap: 14px; }
+  #tabSound .grid > .col { display: contents; }
+  #tabSound .grid .panel { break-inside: avoid; margin-bottom: 14px; }
+}
+@media (max-width: 720px) { #tabSound .grid { column-count: 1; } }
+.mb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mb-head .seg button { font-family: Cinzel, serif; font-weight: 600; }
+.mb-head .dot { display: inline-block; margin-left: 4px; vertical-align: middle; }
+.mb-tools { display: flex; gap: 4px; }
+#spPanel { margin-top: 10px; }
 .list { display: grid; gap: 4px; max-height: 58vh; overflow: auto; margin-top: 10px; padding-right: 2px; }
 .group { font-size: 12px; color: var(--mute); padding: 10px 4px 2px; text-transform: none; }
 .item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; min-height: 40px; }
