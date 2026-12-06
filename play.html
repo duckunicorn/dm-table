@@ -31,8 +31,13 @@
         <div id="micAsk" class="stack">
           <p class="muted small" id="micIntro" style="margin:0"></p>
           <label class="row small"><input type="checkbox" class="switch" id="micPhones"> I’m wearing headphones (better sound)</label>
-          <p class="muted small" style="margin:0">Without headphones, phones and tablets switch to call audio while your mic is shared, so the music sounds flatter.</p>
           <button class="primary" id="micShare">Share my mic</button>
+          <p class="muted small" id="micTouchNote" style="margin:0" hidden>On phones and tablets, sharing your mic makes the music sound like a phone call until you stop. For better sound, use your recorder app instead.</p>
+          <button class="small ghost" id="appRecBtn">🎙 Use my recorder app instead</button>
+        </div>
+        <div id="appRec" class="stack" hidden>
+          <p class="small" id="appRecMsg" style="margin:0"></p>
+          <div class="hstack"><button class="primary" id="appRecGo">I started recording</button><button class="primary" id="appRecPick" hidden>Send my recording</button><input type="file" id="appRecFile" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.webm,.3gp" hidden><button class="small ghost" id="appRecCancel">Cancel</button></div>
         </div>
         <div id="micOn" class="stack" hidden>
           <div class="hstack"><span id="micState" class="small" style="flex:1"></span><button class="small" id="micMute" aria-pressed="false">Mute</button><button class="small ghost" id="micStop">Stop sharing</button></div>
