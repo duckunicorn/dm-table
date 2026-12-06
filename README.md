@@ -37,6 +37,10 @@ Plan the session as a list of **beats** ("Arrival at Saltmarsh", "Ambush at the 
 
 During play, press **Go** on a beat (or **N** for the next one) and the scene, handout and read-aloud all happen at once. If you're recording, it also marks a chapter. A bar under the tabs shows the current beat, its timer and the next beat on every tab. Finished beats are ticked off with the time they took. **Import from a note** turns a note's headings into beats: lines starting with `>` become read-aloud text and `[[links]]` become linked notes. Keep as many run sheets as you like; each campaign has its own.
 
+**Plan with AI:** chat with Gemini about the next session ("the party reaches the village, I want a mystery at the inn and one fight, we play 3 hours"). It reads your notes, party, scenes and handouts, and writes the beats straight onto a run sheet: read-aloud text, notes with DCs and NPC motives, matching scenes and handouts, and ideas for sounds or handouts you don't have yet. Keep chatting to change the plan ("cut the inn", "make the fight harder"); each change has **Undo**, and edits you make by hand are kept in mind.
+
+**Use another AI:** copy the prompt it gives you into ChatGPT, Claude or any other AI. The prompt describes your game (notes, party, scenes, handouts) and the exact format DM Table needs. Plan there, then paste the AI's final answer back and press **Make beats**. Plain Markdown headings work too.
+
 ## Party tab
 
 - **Characters from D&D Beyond:** paste each player's character link. The panel shows HP (and temporary HP), conditions, languages, resistances and death saves, read from their sheet every few seconds. Each character must be set to **Public** on D&D Beyond (Character Settings → Character Privacy). Characters without D&D Beyond can be added by hand, and their HP is tracked here.
