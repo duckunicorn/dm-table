@@ -419,6 +419,19 @@
     applyHear();
   });
   $('#refresh').addEventListener('click', async () => { await loadRepoLib(); toast('Library reloaded'); });
+  // Music panel: switch between the sound library and Spotify in the same spot
+  function musicSource(src) {
+    const sp = src === 'spotify';
+    $('#mbLocal').hidden = sp; $('#spPanel').hidden = !sp;
+    $('#srcLocal').setAttribute('aria-pressed', String(!sp)); $('#srcSpotify').setAttribute('aria-pressed', String(sp));
+    $('#refresh').hidden = sp; $('#spGear').hidden = !sp;
+    store.set('tt.musicSrc', src);
+  }
+  $('#srcLocal').addEventListener('click', () => musicSource('local'));
+  $('#srcSpotify').addEventListener('click', () => musicSource('spotify'));
+  musicSource(store.get('tt.musicSrc', 'local'));
+  // a dot on the Spotify switch while Spotify is playing, so you can tell from the Music side
+  setInterval(() => { $('#srcSpLive').hidden = $('#spPP').getAttribute('aria-label') !== 'Pause'; }, 1500);
   $('#q').addEventListener('input', e => { q = e.target.value; renderLists(); });
   $('#sq').addEventListener('input', e => { sq = e.target.value; renderLists(); });
 
