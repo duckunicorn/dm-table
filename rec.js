@@ -258,7 +258,7 @@ registerProcessor('tt-gate',G)`;
   let rec = null;      // the session being recorded
   let off = false;     // off the record
   const mimeType = () => ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)) || '';
-  const extOf = mime => /ogg/.test(mime) ? 'ogg' : /mp4/.test(mime) ? 'm4a' : 'webm';
+  const extOf = mime => /ogg/.test(mime) ? 'ogg' : /mp4|m4a/.test(mime) ? 'm4a' : /mpeg|mp3/.test(mime) ? 'mp3' : /wav/.test(mime) ? 'wav' : /aac/.test(mime) ? 'aac' : /flac/.test(mime) ? 'flac' : /3gpp/.test(mime) ? '3gp' : /amr/.test(mime) ? 'amr' : 'webm';
   const fileName = (s, t, i) => `${String(i + 1).padStart(2, '0')} ${safe(t.name)}${t.offset > 1500 ? ' (starts at ' + hms(t.offset).replace(/:/g, '-') + ')' : ''}.${extOf(t.mime || '')}`;
   const writers = new Map();   // track id -> folder writer
 
@@ -489,7 +489,7 @@ registerProcessor('tt-gate',G)`;
   }
   const musicLog = s => (s.log || []).filter(l => l.kind === 'music').map(l => `${hhmmss(l.t)}  ${l.text}`).join('\n') + '\n';
   const musicAudacity = s => (s.log || []).filter(l => l.kind === 'music').map(l => `${sec(l.t)}\t${sec(l.t)}\t♪ ${l.text}`).join('\n') + '\n';
-  const timeline = s => `${s.name}\nRecorded ${new Date(s.started).toLocaleString()}\n\nTrack start times (line them up at these points in your editor):\n` + s.tracks.map((t, i) => `${fileName(s, t, i)}  →  starts at ${hhmmss(t.offset)}${t.kind === 'studio' ? ' (approximate, recorded on the player’s device; nudge to line up with the mix)' : ''}`).join('\n')
+  const timeline = s => `${s.name}\nRecorded ${new Date(s.started).toLocaleString()}\n\nTrack start times (line them up at these points in your editor):\n` + s.tracks.map((t, i) => `${fileName(s, t, i)}  →  starts at ${hhmmss(t.offset)}${t.app ? ` (recorded with the player’s recorder app: the file starts a few seconds earlier. Line up the three-note beep near its start with ${hhmmss(t.beep)}.${Math.floor(t.beep % 1000 / 100)} in the mix. Parts said off the record are not silenced in this track)` : t.kind === 'studio' ? ' (approximate, recorded on the player’s device; nudge to line up with the mix)' : ''}`).join('\n')
     + `\n\nThe "Mix without music" track has everyone's voices plus sound effects and ambience, but no soundboard music and no live share, so you can add your own music.\n`
     + (s.offs?.length ? `\nOff the record (silent in every track): ${s.offs.map(o => hhmmss(o.s) + '–' + hhmmss(o.e ?? ((s.ended || Date.now()) - s.started))).join(', ')}\n` : '');
   const transcriptText = s => (s.tx?.lines || []).map(l => `[${hhmmss(l.t)}] ${l.speaker}: ${l.text}`).join('\n') + '\n';
@@ -530,6 +530,13 @@ registerProcessor('tt-gate',G)`;
     renderList();
   }
 
+  // a player started their recorder app: mark the beep so their file can be lined up
+  TT.dm.on('data:apprec', (pl, d) => {
+    const s = sessions.find(x => x.id === d.sid);
+    if (!s || s.ended) return;
+    s.log.push({ t: Math.max(0, Math.round((Number(d.beepAt) || Date.now()) - s.started)), kind: 'sys', text: `${pl.name} started their recorder app (beep)` });
+    saveSession(s); renderListSoon();
+  });
   // ---------- studio-quality tracks sent by players at the end ----------
   const incoming = new Map();
   TT.dm.on('data:up', async (pl, d) => {
@@ -539,7 +546,9 @@ registerProcessor('tt-gate',G)`;
     if (!inc) {
       let t = s.tracks.find(x => x.id === 'st-' + d.tid);
       if (!t) {
-        t = { id: 'st-' + d.tid, name: pl.name + ' (studio)', kind: 'studio', offset: Math.max(0, Math.round((Number(d.startedAt) || s.started) - s.started)), mime: String(d.mime || 'audio/webm').slice(0, 60), bytes: 0, total: Number(d.total) || 0, length: Number(d.length) || 0 };
+        const app = d.src === 'app';
+        t = { id: 'st-' + d.tid, name: pl.name + (app ? ' (recorder app)' : ' (studio)'), kind: 'studio', offset: Math.max(0, Math.round((Number(d.startedAt) || s.started) - s.started)), mime: String(d.mime || 'audio/webm').slice(0, 60), bytes: 0, total: Number(d.total) || 0, length: Number(d.length) || 0 };
+        if (app) { t.app = true; t.beep = Math.max(0, Math.round((Number(d.beepAt) || s.started) - s.started)); }
         s.tracks.push(t);
       }
       inc = { s, t }; incoming.set(d.tid, inc);
