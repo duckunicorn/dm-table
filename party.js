@@ -49,7 +49,8 @@
   let party = [];
   const load = () => { party = store.get(key(), []); party.forEach(c => { c.conds ||= []; c.checks ||= []; }); };
   const save = () => store.set(key(), party.map(({ busy, ...c }) => c));
-  const relay = () => String(store.get('tt.ddbRelay', '') || '').replace(/\/+$/, '');
+  const DEFAULT_RELAY = 'https://dm-table-relay.jrqbuque.workers.dev';   // this site's own relay; others can set theirs below
+  const relay = () => String(store.get('tt.ddbRelay', '') || DEFAULT_RELAY).replace(/\/+$/, '');
   const byKey = k => party.find(c => c.key === k);
   const nameOf = c => c.nick || c.sheet?.name || c.own?.name || 'Character';
   const firstName = c => nameOf(c).replace(/^Copy of\s+/i, '').split(/\s+/)[0];
@@ -60,7 +61,7 @@
   async function fetchSheet(c) {
     if (!c.ddb || c.busy) return;
     const r = relay();
-    if (!r) { c.err = 'Set up the D&D Beyond relay first (above).'; render(); return; }
+    if (!r) { c.err = 'Set up the D&D Beyond connection first (at the bottom of the Party panel).'; render(); return; }
     c.busy = true;
     try {
       const res = await fetch(`${r}/character/${c.ddb}`, { cache: 'no-store' });
