@@ -116,55 +116,17 @@
   </section>
 
   <div class="grid">
-    <section class="panel">
-      <h2>Music <button class="ghost small icon" id="refresh" title="Reload the sound library">↻</button></h2>
-      <input class="search" id="q" type="text" placeholder="Search music" aria-label="Search music">
-      <div class="list" id="musicList"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Ambience <button class="ghost small" id="ambStop">Clear</button></h2>
-      <p class="muted small" style="margin:6px 0 0">Layer as many as you like. Each loops.</p>
-      <div class="list" id="ambList"></div>
-      <hr class="sep">
-      <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Random sounds</h3>
-      <p class="muted small" style="margin:4px 0 0">Effects that play now and then, like thunder in a storm or wolves at night. Saved with scenes.</p>
-      <div class="stack" id="cueList" style="margin-top:8px"></div>
-      <form class="hstack" id="cueAdd" style="margin-top:8px"><select id="cueAddSel" style="flex:1" aria-label="Sound effect to play at random"></select><button type="submit" class="small">Add</button></form>
-    </section>
-
-    <section class="panel">
-      <h2>Sound effects</h2>
-      <label class="row small muted" style="margin-top:8px">Volume <input type="range" id="sfxVol" min="0" max="1" step="0.01"></label>
-      <input class="search" id="sq" type="text" placeholder="Search effects" aria-label="Search effects">
-      <div class="sfx-grid" id="sfxGrid"></div>
-      <p class="muted small" style="margin:8px 0 0">Keys 1–9 and 0 fire the first ten.</p>
-    </section>
-
     <div class="col">
-      <section class="panel" id="livePanel">
-        <h2>Live audio <span class="pill" id="liveBadge" hidden><span class="dot live"></span>Live</span></h2>
-        <p class="muted small" style="margin:6px 0 0">Stream sound from Pocket Bard or another app to every player, mixed with the soundboard.</p>
-        <div class="stack" id="liveIdle">
-          <button id="liveTab">Share a tab, window or screen…</button>
-          <div class="hstack"><select id="liveDev" aria-label="Audio input" style="flex:1"><option value="">Default audio input</option></select><button id="liveMic">Use input</button></div>
-          <details class="small muted"><summary>How do I share Pocket Bard?</summary>
-            <p><b>Pocket Bard in a browser tab or as a desktop app:</b> click “Share a tab, window or screen”. Pick its tab and switch on <i>Share tab audio</i>. On Windows you can share your entire screen with <i>Share system audio</i> to send everything you hear. Use Chrome or Edge.</p>
-            <p><b>Pocket Bard on your phone:</b> connect the phone’s headphone output to your computer’s line-in (or use an audio interface), then pick that input above and click “Use input”.</p>
-            <p>Turn “Hear it here” off, or mute the app on your own device, if you hear it twice.</p>
-            <p>Don’t share Spotify this way: its terms don’t allow streaming it to other people. Use the Spotify panel below instead.</p>
-          </details>
+      <section class="panel" id="musicBox">
+        <div class="mb-head">
+          <div class="seg" role="group" aria-label="Music source"><button id="srcLocal" aria-pressed="true">Music</button><button id="srcSpotify" aria-pressed="false">Spotify <span class="dot live" id="srcSpLive" hidden></span></button></div>
+          <span class="mb-tools"><button class="ghost small icon" id="refresh" title="Reload the sound library">↻</button><button class="icon ghost" id="spGear" title="Spotify setup" aria-label="Spotify setup" aria-expanded="false" hidden>⚙</button></span>
         </div>
-        <div class="stack" id="liveOn" hidden>
-          <div class="hstack"><span id="liveLabel" style="flex:1"></span><button class="danger small" id="liveStop">Stop sharing</button></div>
-          <div class="meter"><i id="liveMeter"></i></div>
-          <label class="row small muted">Players hear it at <input type="range" id="liveVol" min="0" max="1" step="0.01"></label>
+        <div id="mbLocal">
+          <input class="search" id="q" type="text" placeholder="Search music" aria-label="Search music">
+          <div class="list" id="musicList"></div>
         </div>
-        <div class="err" id="liveErr" role="alert"></div>
-      </section>
-
-      <section class="panel" id="spPanel">
-        <h2>Spotify <button class="icon ghost" id="spGear" title="Spotify setup" aria-label="Spotify setup" aria-expanded="false">⚙</button></h2>
+        <div id="spPanel" hidden>
         <div class="settings" id="spSetup" hidden>
           <p class="small"><b>One-time setup (needs Spotify Premium):</b></p>
           <ol class="small sp-steps">
@@ -205,6 +167,7 @@
           <button type="submit">Send</button>
         </form>
         <div class="hstack" id="spotNow" hidden style="margin-top:8px"><span class="muted small" style="flex:1">Players see: <span id="spotLabel"></span></span><button class="small" id="spotClear">Remove</button></div>
+        </div>
       </section>
 
       <section class="panel">
@@ -217,6 +180,80 @@
         <div class="stack" id="scenes"></div>
       </section>
 
+      <section class="panel">
+        <h2>Add sounds</h2>
+        <div class="stack">
+          <select id="upCat" aria-label="Add as">
+            <option value="music">As music</option>
+            <option value="ambience">As ambience</option>
+            <option value="sfx">As a sound effect</option>
+          </select>
+          <label class="drop" id="drop">Drop audio files here or tap to choose<input type="file" id="file" multiple accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus,.webm" hidden></label>
+          <div class="muted small" id="upMsg">Files added here stay on this device and stream to players when you play them. They're never published on the website.</div>
+          <div class="stack" id="localList" style="margin-top:0"></div>
+          <a class="small hidden" id="repoLink" target="_blank" rel="noopener">Or add them to the website for everyone (GitHub upload)</a>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel">
+      <h2>Ambience <button class="ghost small" id="ambStop">Clear</button></h2>
+      <p class="muted small" style="margin:6px 0 0">Layer as many as you like. Each loops.</p>
+      <div class="list" id="ambList"></div>
+      <hr class="sep">
+      <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Random sounds</h3>
+      <p class="muted small" style="margin:4px 0 0">Effects that play now and then, like thunder in a storm or wolves at night. Saved with scenes.</p>
+      <div class="stack" id="cueList" style="margin-top:8px"></div>
+      <form class="hstack" id="cueAdd" style="margin-top:8px"><select id="cueAddSel" style="flex:1" aria-label="Sound effect to play at random"></select><button type="submit" class="small">Add</button></form>
+    </section>
+
+      <section class="panel" id="livePanel">
+        <h2>Live audio <span class="pill" id="liveBadge" hidden><span class="dot live"></span>Live</span></h2>
+        <p class="muted small" style="margin:6px 0 0">Stream sound from Pocket Bard or another app to every player, mixed with the soundboard.</p>
+        <div class="stack" id="liveIdle">
+          <button id="liveTab">Share a tab, window or screen…</button>
+          <div class="hstack"><select id="liveDev" aria-label="Audio input" style="flex:1"><option value="">Default audio input</option></select><button id="liveMic">Use input</button></div>
+          <details class="small muted"><summary>How do I share Pocket Bard?</summary>
+            <p><b>Pocket Bard in a browser tab or as a desktop app:</b> click “Share a tab, window or screen”. Pick its tab and switch on <i>Share tab audio</i>. On Windows you can share your entire screen with <i>Share system audio</i> to send everything you hear. Use Chrome or Edge.</p>
+            <p><b>Pocket Bard on your phone:</b> connect the phone’s headphone output to your computer’s line-in (or use an audio interface), then pick that input above and click “Use input”.</p>
+            <p>Turn “Hear it here” off, or mute the app on your own device, if you hear it twice.</p>
+            <p>Don’t share Spotify this way: its terms don’t allow streaming it to other people. Use the Spotify switch in the Music panel instead.</p>
+          </details>
+        </div>
+        <div class="stack" id="liveOn" hidden>
+          <div class="hstack"><span id="liveLabel" style="flex:1"></span><button class="danger small" id="liveStop">Stop sharing</button></div>
+          <div class="meter"><i id="liveMeter"></i></div>
+          <label class="row small muted">Players hear it at <input type="range" id="liveVol" min="0" max="1" step="0.01"></label>
+        </div>
+        <div class="err" id="liveErr" role="alert"></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel">
+      <h2>Sound effects</h2>
+      <label class="row small muted" style="margin-top:8px">Volume <input type="range" id="sfxVol" min="0" max="1" step="0.01"></label>
+      <input class="search" id="sq" type="text" placeholder="Search effects" aria-label="Search effects">
+      <div class="sfx-grid" id="sfxGrid"></div>
+      <p class="muted small" style="margin:8px 0 0">Keys 1–9 and 0 fire the first ten.</p>
+    </section>
+
+      <section class="panel">
+        <h2>Read-aloud</h2>
+        <form class="stack" id="bannerForm">
+          <textarea id="bannerText" placeholder="Show text full-screen on every player's device…" maxlength="600"></textarea>
+          <div class="hstack"><button class="primary" type="submit">Show to players</button><button type="button" id="bannerClear">Clear</button></div>
+        </form>
+      </section>
+
+      <section class="panel players">
+        <h2>Players</h2>
+        <ul id="players"></ul>
+      </section>
+    </div>
+
+    <div class="col">
       <section class="panel" id="moodPanel">
         <h2>Weather &amp; screen <button class="ghost small" id="fxClear" type="button">Clear</button></h2>
         <p class="muted small" style="margin:6px 0 0">Effects on players’ screens. Saved with scenes.</p>
@@ -240,34 +277,6 @@
           <select id="themeSel" aria-label="Theme"></select>
           <div class="hstack"><label class="row small">Accent colour <input type="color" id="themeAccent" aria-label="Accent colour"></label><button class="ghost small" id="themeAccentReset" type="button" hidden>Use the theme’s</button></div>
           <p class="muted small" style="margin:0">Changes your screen and the players’ screens.</p>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>Read-aloud</h2>
-        <form class="stack" id="bannerForm">
-          <textarea id="bannerText" placeholder="Show text full-screen on every player's device…" maxlength="600"></textarea>
-          <div class="hstack"><button class="primary" type="submit">Show to players</button><button type="button" id="bannerClear">Clear</button></div>
-        </form>
-      </section>
-
-      <section class="panel players">
-        <h2>Players</h2>
-        <ul id="players"></ul>
-      </section>
-
-      <section class="panel">
-        <h2>Add sounds</h2>
-        <div class="stack">
-          <select id="upCat" aria-label="Add as">
-            <option value="music">As music</option>
-            <option value="ambience">As ambience</option>
-            <option value="sfx">As a sound effect</option>
-          </select>
-          <label class="drop" id="drop">Drop audio files here or tap to choose<input type="file" id="file" multiple accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus,.webm" hidden></label>
-          <div class="muted small" id="upMsg">Files added here stay on this device and stream to players when you play them. They're never published on the website.</div>
-          <div class="stack" id="localList" style="margin-top:0"></div>
-          <a class="small hidden" id="repoLink" target="_blank" rel="noopener">Or add them to the website for everyone (GitHub upload)</a>
         </div>
       </section>
     </div>
