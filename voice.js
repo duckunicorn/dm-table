@@ -219,6 +219,7 @@ Return JSON: "transcript" is what the DM ${spoken ? 'said' : 'wrote'} (empty if 
   const groups = [];   // [{ id, at, quote, items: [{ text, undo }], state: 'applied'|'suggested'|'undone'|'dismissed', cmds }]
   function handle(r, t0, fromTyping) {
     if (S.showText && r.transcript && !fromTyping) TT.party.log('🎙 “' + r.transcript + '”');
+    if (r.transcript && !fromTyping) TT.vcues?.hear(r.transcript);
     for (const c of r.commands) {
       if (c.op === 'undo') { undoLast(c.quote); continue; }
       const targets = [], unknown = [];
