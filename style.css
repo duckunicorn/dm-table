@@ -553,3 +553,15 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0 10px; }
 .vc-text b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .vc-text .small { font-size: 12px; }
 .vc-item .icon { min-width: 30px; min-height: 30px; padding: 2px 6px; }
+
+/* session planner */
+.plan-box { display: grid; gap: 10px; }
+.beat-panel.planning > #beatEmpty, .beat-panel.planning > #beatEd { display: none !important; }
+.plan-log { max-height: 55vh; min-height: 120px; overflow: auto; display: grid; gap: 8px; }
+.plan-msg { padding: 8px 10px; border-radius: 10px; font-size: 14px; line-height: 1.45; }
+.plan-msg.me { background: var(--acc-bg); justify-self: end; max-width: 90%; white-space: pre-wrap; }
+.plan-msg.ai { background: var(--raise); }
+.plan-msg.ai p { margin: 0 0 6px; } .plan-msg.ai p:last-child { margin: 0; }
+.plan-msg.sys { color: var(--ember); font-size: 13px; }
+.plan-note { margin-top: 6px; color: var(--ok); display: flex; align-items: center; gap: 8px; }
+#extPrompt { font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
