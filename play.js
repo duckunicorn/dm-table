@@ -312,9 +312,11 @@
     $('#recNoteTxt').textContent = r.on && r.off ? 'Off the record' : 'Recording';
     $('#recNote').title = r.on && r.off ? 'The DM paused the recording. Nothing is being recorded right now.' : 'The DM is recording this session';
     if (studio) studio.g.gain.setTargetAtTime(r.off ? 0 : 1, studio.ac.currentTime, 0.02);
-    const showCard = !!(r.ask || r.on || micStream);
+    const app = appRec();
+    const showCard = !!(r.ask || r.on || micStream || app);
     $('#micCard').hidden = !showCard;
-    $('#micAsk').hidden = !!micStream; $('#micOn').hidden = !micStream;
+    $('#micAsk').hidden = !!micStream || !!app; $('#micOn').hidden = !micStream;
+    renderAppRec();
     $('#micIntro').textContent = r.on ? 'The DM is recording this session (for example, for a podcast). Share your microphone so your voice is recorded clearly, or leave it off.' : 'The DM would like to record this session (for example, for a podcast). Share your microphone so your voice is recorded clearly, or leave it off.';
     $('#micState').textContent = !micStream ? '' : r.on && r.off ? '⏸ Off the record' : r.on ? '● Recording your mic' : 'Mic shared. Not recording right now.';
     $('#micState').classList.toggle('ember', !!(micStream && r.on && !r.off));
@@ -411,21 +413,83 @@
     const blob = new Blob(s.chunks, { type: s.mime.split(';')[0] });
     if (!blob.size) return;
     const fname = `${name || 'me'} - table recording.${/ogg/.test(s.mime) ? 'ogg' : /mp4/.test(s.mime) ? 'm4a' : 'webm'}`;
-    pendingUploads.set(s.tid, { blob, name: fname });
+    await sendUp(blob, fname, { sid: s.sid, tid: s.tid, mime: s.mime, startedAt: s.startedAt, length: TT.now() - s.startedAt });
+  }
+  async function sendUp(blob, fname, meta) {
+    pendingUploads.set(meta.tid, { blob, name: fname });
     renderUploads();
-    const CH = 256 * 1024, total = blob.size, length = TT.now() - s.startedAt;
+    const CH = 256 * 1024, total = blob.size;
     try {
       for (let off = 0, seq = 0; off < total; off += CH, seq++) {
         if (!conn?.open) throw new Error('offline');
         const dc = conn.dataChannel;
         while (dc && dc.bufferedAmount > 4 * 1048576) await new Promise(r => setTimeout(r, 100));
         const data = await blob.slice(off, off + CH).arrayBuffer();
-        send({ t: 'up', sid: s.sid, tid: s.tid, seq, total, length, mime: s.mime, startedAt: s.startedAt, data, done: off + CH >= total });
+        send({ t: 'up', ...meta, seq, total, data, done: off + CH >= total });
         $('#upProg').textContent = `Sending your recording to the DM… ${Math.round(Math.min(1, (off + CH) / total) * 100)}%`;
       }
-    } catch { $('#upProg').textContent = 'Couldn’t send your recording to the DM. Save it below and send it another way.'; }
+      return true;
+    } catch { $('#upProg').textContent = 'Couldn’t send your recording to the DM. Save it below and send it another way, or try again when you’re connected.'; return false; }
   }
-  function upDone(tid) { pendingUploads.delete(tid); $('#upProg').textContent = 'Your recording reached the DM ✓'; renderUploads(); }
+  function upDone(tid) {
+    pendingUploads.delete(tid); $('#upProg').textContent = 'Your recording reached the DM ✓'; renderUploads();
+    const a = appRec(); if (a && a.tid === tid) { store.set(APPKEY, null); renderRec(); }
+  }
+
+  // ---------- recording with the device's own recorder app ----------
+  // On phones and tablets, a web page using the mic puts the whole device into call audio. A recorder app doesn't,
+  // so the player records there and sends the file afterwards. A beep when they tap "I started recording" lines it up.
+  const APPKEY = 'tt.apprec';
+  const appRec = () => { const a = store.get(APPKEY, null); return a && a.code === code ? a : null; };
+  const setApp = a => { store.set(APPKEY, a ? { ...a, code } : null); renderRec(); };
+  function beep() {
+    try {
+      const c = new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = c.currentTime + 0.05;
+      [880, 1320, 1760].forEach((f, i) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.frequency.value = f; g.gain.setValueAtTime(0, t0 + i * 0.16); g.gain.linearRampToValueAtTime(0.6, t0 + i * 0.16 + 0.01); g.gain.setValueAtTime(0.6, t0 + i * 0.16 + 0.11); g.gain.linearRampToValueAtTime(0, t0 + i * 0.16 + 0.13);
+        o.connect(g); g.connect(c.destination); o.start(t0 + i * 0.16); o.stop(t0 + i * 0.16 + 0.15);
+      });
+      setTimeout(() => c.close(), 1200);
+      return 50;
+    } catch { return 0; }
+  }
+  function renderAppRec() {
+    const a = appRec(), r = state?.rec || {};
+    $('#appRec').hidden = !a;
+    if (!a) return;
+    const live = r.on && (!a.sid || r.sid === a.sid);
+    if (a.stage === 'running' && !(r.on && r.sid === a.sid)) { a.stage = 'upload'; store.set(APPKEY, a); }
+    $('#appRecGo').hidden = a.stage !== 'setup';
+    $('#appRecGo').disabled = !live;
+    $('#appRecPick').hidden = a.stage !== 'upload';
+    $('#appRecCancel').hidden = a.stage === 'upload' && pendingUploads.has(a.tid);
+    $('#appRecMsg').innerHTML = a.stage === 'setup'
+      ? (live ? '1. Open your recorder app (like Samsung Voice Recorder or Voice Memos) and start recording.<br>2. Come back here and tap <b>I started recording</b>. You’ll hear a short beep: let your recorder hear it, it lines your file up with the DM’s.'
+              : 'Waiting for the DM to start recording. When they do, start your recorder app and tap <b>I started recording</b>.')
+      : a.stage === 'running'
+      ? '<span class="ember">●</span> Your recorder app is recording. Keep it running until the DM stops, even when off the record, and don’t pause it (that would throw the timing off).'
+      : 'The DM stopped recording. Stop your recorder app, then send the file to the DM.';
+  }
+  $('#appRecBtn').addEventListener('click', () => setApp({ stage: 'setup', tid: (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^\w-]/g, '') }));
+  $('#appRecCancel').addEventListener('click', () => { if (appRec()?.stage === 'running' && !confirm('Stop using your recorder app for this recording?')) return; setApp(null); });
+  $('#appRecGo').addEventListener('click', () => {
+    const r = state?.rec || {}; if (!r.on) return;
+    const at = TT.now() + beep();
+    setApp({ ...appRec(), stage: 'running', sid: r.sid, beepAt: at });
+    send({ t: 'apprec', sid: r.sid, beepAt: at });
+  });
+  $('#appRecPick').addEventListener('click', () => $('#appRecFile').click());
+  const EXT_MIME = { m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', '3gp': 'audio/3gpp', amr: 'audio/amr', flac: 'audio/flac' };
+  $('#appRecFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; const a = appRec(); if (!f || !a) return;
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    const mime = f.type || EXT_MIME[ext] || 'audio/mp4';
+    $('#appRecPick').hidden = true;
+    const ok = await sendUp(f, f.name, { sid: a.sid, tid: a.tid, mime, ext, src: 'app', beepAt: a.beepAt, startedAt: a.beepAt, length: 0 });
+    if (!ok) renderAppRec();
+  });
   function renderUploads() {
     $('#upBox').hidden = !pendingUploads.size && !$('#upProg').textContent;
     $('#upList').innerHTML = [...pendingUploads].map(([tid, u]) => `<button class="small" data-save="${esc(tid)}">Save a copy (${(u.blob.size / 1048576).toFixed(1)} MB)</button>`).join('');
@@ -438,5 +502,6 @@
   $('#micStop').addEventListener('click', unshareMic);
   $('#micMute').addEventListener('click', () => setMute($('#micMute').getAttribute('aria-pressed') !== 'true'));
   $('#micPhones').checked = store.get('tt.phones', false);
+  $('#micTouchNote').hidden = !matchMedia('(pointer: coarse)').matches;
   window.addEventListener('beforeunload', e => { if (studio || pendingUploads.size) { e.preventDefault(); e.returnValue = ''; } });
 }
