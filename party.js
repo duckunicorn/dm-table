@@ -227,13 +227,25 @@
           text: on ? `${who} is ${n}${cmd.level && n === 'Exhaustion' ? ' (level ' + c.conds.find(x => x.name === n).level + ')' : ''}` : `${who} is no longer ${n}${r.onSheet ? ' (still on their D&D Beyond sheet)' : ''}`,
           undo: () => { c.conds = c.conds.filter(x => x.name !== n); if (r.prev) c.conds.push(r.prev); save(); render(); sendStatus(c); },
         });
-      } else if (cmd.op === 'damage' || cmd.op === 'heal' || cmd.op === 'temp_hp') {
-        const op = cmd.op === 'temp_hp' ? 'temp' : cmd.op;
+      } else if (cmd.op === 'damage' || cmd.op === 'heal' || cmd.op === 'temp_hp' || cmd.op === 'set_hp') {
+        let op = cmd.op === 'temp_hp' ? 'temp' : cmd.op, amount = Math.round(Number(cmd.amount) || 0);
         const type = DMG.includes(String(cmd.damage_type || '').toLowerCase()) ? cmd.damage_type.toLowerCase() : '';
+        const b = baseline(c);
+        if (!b) { out.push({ text: `${who}: no HP yet (sheet not loaded)`, undo: null }); continue; }
+        // "heal to full" and "you're at 30 HP" become an ordinary heal or damage of the difference
+        if (op === 'heal' && cmd.to_full) amount = b.max - b.hp;
+        else if (op === 'set_hp') {
+          const want = Math.max(0, Math.min(b.max, amount));
+          if (want === b.hp) { out.push({ text: `${who} is already at ${b.hp} HP`, undo: null }); continue; }
+          op = want > b.hp ? 'heal' : 'damage'; amount = Math.abs(want - b.hp);
+          if (op === 'damage' && b.temp) amount += b.temp;   // setting HP means temporary HP are gone too
+        }
+        if (op === 'heal' && amount <= 0 && cmd.to_full) { out.push({ text: `${who} is already at full HP (${b.hp}/${b.max})`, undo: null }); continue; }
+        if (amount <= 0) { out.push({ text: `${who}: didn’t catch an amount, nothing changed`, undo: null }); continue; }
         const before = c.ddb ? null : { ...c.own };
-        const r = changeHP(c, op, cmd.amount, type, cmd.half);
+        const r = changeHP(c, op, amount, cmd.op === 'set_hp' ? '' : type, cmd.op === 'set_hp' ? false : cmd.half);
         if (!r) { out.push({ text: `${who}: no HP yet (sheet not loaded)`, undo: null }); continue; }
-        const txt = op === 'damage' ? `${who} takes ${r.n}${type ? ' ' + type : ''} damage${r.note ? ' (' + r.note + ')' : ''} → ${r.expect.hp} HP` : op === 'heal' ? `${who} heals ${r.n} → ${r.expect.hp} HP` : `${who} gets ${r.n} temp HP`;
+        const txt = cmd.op === 'set_hp' ? `${who} is set to ${r.expect.hp} HP` : cmd.to_full && op === 'heal' ? `${who} heals ${r.n} → ${r.expect.hp} HP (full)` : op === 'damage' ? `${who} takes ${r.n}${type ? ' ' + type : ''} damage${r.note ? ' (' + r.note + ')' : ''} → ${r.expect.hp} HP` : op === 'heal' ? `${who} heals ${r.n} → ${r.expect.hp} HP` : `${who} gets ${r.n} temp HP`;
         out.push({
           text: txt,
           undo: () => {
