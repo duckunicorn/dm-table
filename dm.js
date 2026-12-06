@@ -171,6 +171,11 @@
     scenes: () => scenes,
     applyScene: (name, opts = {}) => cmd({ type: 'scene.apply', name, quiet: !!opts.quiet }),
     sfxList: () => lib.sfx.map(x => ({ id: x.id, name: x.name })),
+    musicList: () => lib.music.map(x => ({ id: x.id, name: x.name })),
+    ambList: () => lib.ambience.map(x => ({ id: x.id, name: x.name })),
+    playMusic: id => cmd({ type: 'music.play', id }),
+    stopMusic: () => { cmd({ type: 'music.stop' }); TT.spotify?.stop(fade); },
+    ambOn: id => { if (!state.ambience[id]) cmd({ type: 'amb.toggle', id }); },
     playSfx: (id, vol) => cmd({ type: 'sfx', id, vol }),
     banner: text => cmd({ type: 'banner', text }),
   };
