@@ -54,6 +54,10 @@ Talk to the players as usual and the party follows along: "Cass, Rudy, but not M
 - Add nicknames under **Also called** so it knows who "Cass" is. You can also type a command instead of saying it.
 - Speech is cut at natural pauses and sent to Google Gemini (Flash-Lite) with your API key. Keys only work while the DM tab is in front.
 
+### Voice cues
+
+On the Soundboard, **Voice cues** play something when you say a trigger phrase: "roll initiative" starts your combat scene, "the fight is over" stops the music, "you enter the tavern" starts the tavern track. A cue can play a scene, music, ambience, a sound effect, a Spotify playlist or a screen effect, or stop the music. Separate several phrases with commas. It uses the words voice listening already hears (no extra Gemini use), each cue waits 30 seconds before it can play again, and holding the ignore key keeps it quiet.
+
 ### The D&D Beyond relay
 
 D&D Beyond doesn't let web pages read character sheets, so the DM screen reads them through a tiny Cloudflare Worker (free). The code is in `relay/worker.js`: it only fetches public sheets and only answers your site. To set one up: in the Cloudflare dashboard, go to Workers & Pages → Create → Start with Hello World, deploy it, choose **Edit code**, replace the code with `relay/worker.js` (change the site address at the top if yours differs), deploy, and paste the Worker's address into **Party → D&D Beyond connection**.
