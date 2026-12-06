@@ -46,7 +46,7 @@ During play, press **Go** on a beat (or **N** for the next one) and the scene, h
 
 ### Voice commands
 
-Talk to the players as usual and the party follows along: "Cass, Rudy, but not Martin, you're frightened", "everyone takes 12 fire damage, half if you saved", "Milo, you're no longer prone", "Rudy gets 8 temporary hit points", "scratch that".
+Talk to the players as usual and the party follows along: "Cass, Rudy, but not Martin, you're frightened", "everyone takes 12 fire damage, half if you saved", "Milo, you're no longer prone", "Rudy gets 8 temporary hit points", "Milo, you heal to full", "Cass, you're at 1 hit point", "scratch that".
 
 - **Hands-free** listens all the time. Hold the key (` by default, changeable) or the **Hold to ignore** button while you joke or go off-topic: nothing you say then is acted on. **Push-to-talk** only listens while you hold it.
 - **Do it right away** applies changes at once (each has **Undo**); **Suggest it** waits for you to confirm.
@@ -75,6 +75,7 @@ D&D Beyond doesn't let web pages read character sheets, so the DM screen reads t
 - **Studio tracks:** players who share their mic also record themselves in better quality on their own device and send that file when you stop. Use it in place of their live track if it sounds better. Players should keep the page open until it says it arrived.
 - **Save to a folder:** in Chrome, Edge or Opera, **Choose folder…** and each session is written into its own subfolder while you record, with a copy in the browser as backup (untick **Also keep a copy in this browser** to free the space once it's safely saved). Otherwise recordings stay in the browser until you download them; clearing browsing data deletes them.
 - **Exports:** **Download all (.zip)** or the folder contains every track, `timeline.txt` (where each track starts), markers and cuts as Audacity labels (File → Import → Labels), `chapters.txt`, a CSV of every marker, and the music log. Files are WebM/Opus, which Audacity, Reaper, Descript and most editors open.
+- **Players on phones and tablets:** sharing the mic from a web page switches a phone or tablet into call audio, so the music sounds flat until they stop. They can tap **Use my recorder app instead**: they record with Samsung Voice Recorder, Voice Memos or similar, tap **I started recording** (a short beep marks the moment), and send the file when you stop. It arrives as their "(recorder app)" track, and the timeline says where the beep is so you can line it up. Parts said off the record aren't silenced in these files.
 - **Transcribe as I go:** with a Gemini key, each 5-minute stretch is transcribed in the background while you play (voice commands go first), so the transcript is ready when you stop. When voice commands were listening, your own lines are reused rather than sent twice.
 - **Transcript, show notes and recap:** with a Gemini key, **Make transcript** sends each speaker's speech (silences trimmed) to Gemini and builds a transcript with names and times. **Show notes & recap** then writes title ideas, a summary, chapters, memorable quotes, clip ideas, loose threads and a "Previously on…" script to read at the next session, saved as a note in **Sessions**.
 - Ask everyone before you publish. Music from Spotify or most commercial tracks can't go into a published podcast, so use music you have the rights to.
