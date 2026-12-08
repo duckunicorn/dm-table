@@ -565,3 +565,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0 10px; }
 .plan-msg.sys { color: var(--ember); font-size: 13px; }
 .plan-note { margin-top: 6px; color: var(--ok); display: flex; align-items: center; gap: 8px; }
 #extPrompt { font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+
+/* online / in person and recording levels (modes.js): hide what doesn't apply */
+body.mode-inperson [data-only="online"], body:not(.mode-inperson) [data-only="inperson"],
+body.rec-off [data-rec], body.rec-recap [data-rec="podcast"], body:not(.rec-recap) [data-only-rec="recap"] { display: none !important; }
