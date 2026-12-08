@@ -169,7 +169,8 @@
   };
   function prompt(spoken, note = '') {
     const roster = TT.party.roster().map(c => ({ name: c.name, also_called: c.aliases.filter(a => a !== c.name), player: c.player || undefined, hp: c.hp != null ? `${c.hp}/${c.max}${c.temp ? ' +' + c.temp + ' temp' : ''}` : undefined, conditions: c.conditions.length ? c.conditions : undefined }));
-    return `You follow a Dungeon Master running a D&D 5e game. ${spoken ? 'This audio is only the DM’s microphone. The DM is talking to the players, not to you.' : 'This is a note the DM typed.'}
+    const room = TT.mode?.inPerson?.();
+    return `You follow a Dungeon Master running a D&D 5e game. ${spoken ? (room ? 'This audio is the DM’s microphone at an in-person table, so players may be heard too. Only the DM’s declarations count: ignore players describing what they do or reporting their own numbers ("I attack", "I’m at 12").' : 'This audio is only the DM’s microphone. The DM is talking to the players, not to you.') : 'This is a note the DM typed.'}
 Pick out only clear, definite changes the DM declares about the player characters in the roster:
 - a condition starting or ending (${TT.party.CONDS.join(', ')}; exhaustion has levels 1-6),
 - damage a character takes (amount; damage type if said: ${TT.party.DMG.join(', ')}; half=true only if the DM says they take half),
@@ -298,6 +299,13 @@ Return JSON: "transcript" is what the DM ${spoken ? 'said' : 'wrote'} (empty if 
   });
   setInterval(() => { if (document.body.dataset.tab === 'party') $('#vCalls').textContent = TT.voice.calls ? `${TT.voice.calls} clip${TT.voice.calls === 1 ? '' : 's'} sent to Gemini this session` : ''; }, 3000);
 
+  // in person the mic hears the whole table, so switch to push-to-talk (once; the DM can switch back)
+  window.addEventListener('modechange', e => {
+    if (e.detail.play === 'inperson' && e.detail.prev?.play === 'online' && S.mode !== 'ptt') {
+      const was = listening; if (was) stop(); S.mode = 'ptt'; saveS(); render(); if (was) start();
+      toast('Voice commands switched to push-to-talk, since your mic hears the whole table.');
+    }
+  });
   TT.voice = {
     calls: 0,
     on: () => listening,
