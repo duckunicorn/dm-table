@@ -89,7 +89,7 @@
     const h = get(id); if (!h) return;
     opts = opts || { caption: $('#hoCaption').checked, desc: $('#hoDescShow').checked };
     const players = TT.dm.players();
-    const targets = to === 'all' ? players : players.filter(p => p.c.peer === to);
+    const targets = to === 'all' ? TT.dm.everyone() : players.filter(p => p.c.peer === to);
     if (!targets.length) { toast(players.length ? 'That player has left.' : 'No players at the table yet. They’ll see it when they join.'); }
     if (to === 'all') showing = { id, to, opts };
     else if (showing?.to !== 'all') showing = { id, to, opts };
@@ -183,7 +183,7 @@
     const text = $('#msgText').value.trim(); if (!text) return;
     const to = $('#msgTo').value;
     const players = TT.dm.players();
-    const targets = to === 'all' ? players : players.filter(p => p.c.peer === to);
+    const targets = to === 'all' ? TT.dm.everyone() : players.filter(p => p.c.peer === to);
     if (!targets.length) { toast(players.length ? 'That player has left.' : 'No players at the table yet.'); return; }
     const whisper = to !== 'all';
     targets.forEach(pl => TT.dm.send(pl, { t: 'msg', id: uid(), text: text.slice(0, 1000), whisper }));
