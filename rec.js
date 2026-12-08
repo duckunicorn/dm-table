@@ -320,7 +320,9 @@ registerProcessor('tt-gate',G)`;
     $('#recErr').textContent = '';
     if (!window.MediaRecorder) { $('#recErr').textContent = 'This browser can’t record. Use Chrome, Edge or Opera on a computer.'; return; }
     await ensureCtx();
-    if (store.get('tt.rec.table', true) && !chans.has('sfx')) await setTable(true);
+    const podcast = (TT.mode?.rec?.() ?? 'podcast') === 'podcast';
+    if (podcast && store.get('tt.rec.table', true) && !chans.has('sfx')) await setTable(true);
+    if (!podcast && !dmMic) await addDmMic();   // recap only: just your mic
     if (!chans.size) { $('#recErr').textContent = 'Nothing to record yet. Add your mic, turn on the table’s sound, or ask players to share their mics.'; return; }
     try { await navigator.storage?.persist?.(); } catch {}
     const c = TT.campaigns.current();
@@ -341,8 +343,10 @@ registerProcessor('tt-gate',G)`;
     if (np) logMusic('Soundboard music: ' + np);
     if (sp) logMusic('Spotify: ' + sp);
     if (TT.dm.liveStream()) logMusic('Live share playing');
-    startRecorder(s._mixH = {}, mixDest.stream, 'Full mix', 'mix');
-    startRecorder(s._nmH = {}, nmDest.stream, 'Mix without music', 'mix');
+    if (podcast) {   // the mixes are for editing a podcast; recap only keeps just your voice
+      startRecorder(s._mixH = {}, mixDest.stream, 'Full mix', 'mix');
+      startRecorder(s._nmH = {}, nmDest.stream, 'Mix without music', 'mix');
+    }
     for (const ch of chans.values()) { startRecorder(ch, ch.dest.stream, trackName(ch), ch.kind); startTx(ch); }
     await saveSession(s);
     TT.dm.setRec({ on: true, off: false, sid: s.id, since: TT.now() });
@@ -902,7 +906,7 @@ Return JSON with these fields:
   for (const id of ['#recOff', '#offTop']) $(id).addEventListener('click', () => setOff(!off));
   document.addEventListener('keydown', e => {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains('dlg-open')) return;
-    if (document.body.dataset.tab !== 'rec' || !rec) return;
+    if (document.body.dataset.tab !== 'rec' || !rec || (TT.mode?.rec?.() ?? 'podcast') !== 'podcast') return;
     const k = e.key.toLowerCase();
     const type = { m: 'note', h: 'highlight', c: 'chapter', x: 'cut' }[k];
     if (type) { e.preventDefault(); markFromUi(type); }
@@ -957,7 +961,13 @@ Return JSON with these fields:
     else if (b.hasAttribute('data-sdel')) delSession(s);
   });
   window.addEventListener('campaignchange', renderList);
-  window.addEventListener('tabchange', e => { if (e.detail === 'rec') { renderList(); if (store.get('tt.rec.table', true) && !chans.has('sfx') && TT.dm.engine.ctx) setTable(true); } });
+  window.addEventListener('tabchange', e => { if (e.detail === 'rec') { renderList(); if ((TT.mode?.rec?.() ?? 'podcast') === 'podcast' && store.get('tt.rec.table', true) && !chans.has('sfx') && TT.dm.engine.ctx) setTable(true); } });
+  // Recap only / in person: no table tracks, and players aren't asked for their mics
+  window.addEventListener('modechange', e => {
+    const { rec: lvl, play } = e.detail;
+    if ((lvl !== 'podcast' || play === 'inperson') && $('#recAsk').checked) { $('#recAsk').checked = false; TT.dm.setRec({ ask: false }); }
+    if (lvl !== 'podcast' && chans.has('sfx') && !rec) setTable(false);
+  });
 
   (async () => {
     $('#recAsk').checked = false;
