@@ -569,3 +569,16 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0 10px; }
 /* online / in person and recording levels (modes.js): hide what doesn't apply */
 body.mode-inperson [data-only="online"], body:not(.mode-inperson) [data-only="inperson"],
 body.rec-off [data-rec], body.rec-recap [data-rec="podcast"], body:not(.rec-recap) [data-only-rec="recap"] { display: none !important; }
+.table-screen-line { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+
+/* the table screen (a tablet in the middle of the table) */
+body.table-screen .me-bar, body.table-screen #micCard, body.table-screen #phoneSound, body.table-screen label:has(#phoneSound),
+body.table-screen #pipOpen, body.table-screen #upBox, body.table-screen .top .pill { display: none !important; }
+body.table-screen .now-title, body.table-screen #nowTitle { font-size: clamp(28px, 4vw, 48px); }
+body.table-screen .banner .text, body.table-screen #bannerText { font-size: clamp(22px, 3vw, 34px); line-height: 1.5; }
+body.table-screen .letter-text { font-size: clamp(22px, 2.6vw, 30px); max-height: 70vh; }
+body.table-screen .letter-card, body.table-screen .pz-card { max-width: min(900px, 94vw); }
+body.table-screen .pz-sym { width: 88px; height: 88px; font-size: 46px; }
+body.table-screen .pz-dial .icon { min-width: 88px; min-height: 56px; }
+body.table-screen .pz-prompt { font-size: clamp(20px, 2.4vw, 28px); }
+body.table-screen .pz-rune { font-size: 40px; }
