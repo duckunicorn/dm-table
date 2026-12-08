@@ -35,7 +35,7 @@ window.TT = (() => {
       window.dispatchEvent(new CustomEvent('campaignchange', { detail: this.current() }));
     },
     add(name, kind) {
-      const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name || '').trim().slice(0, 60) || 'Untitled', kind: kind === 'oneshot' ? 'oneshot' : 'campaign', created: Date.now() };
+      const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name || '').trim().slice(0, 60) || 'Untitled', kind: kind === 'oneshot' ? 'oneshot' : 'campaign', created: Date.now(), mode: 'online', rec: 'off' };
       store.set('tt.campaigns', [...this.list(), c]);
       return c;
     },
