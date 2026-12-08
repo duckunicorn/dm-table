@@ -49,6 +49,7 @@
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   // Can this player read it? The DM's tick wins; otherwise their D&D Beyond character's languages decide.
   function canRead(l, pl) {
+    if (pl.table) return { yes: false, why: 'the table screen shows the script' };
     const m = l.readers?.[norm(pl.name)];
     if (m != null) return { yes: m, why: m ? 'you said so' : 'you said no' };
     const langs = TT.party?.languagesOfPlayer(pl.name);
@@ -61,11 +62,11 @@
   }
   function show(id, to) {
     const l = get(id); if (!l) return;
-    const ps = TT.dm.players(), ts = to === 'all' ? ps : ps.filter(p => p.c.peer === to);
+    const ps = TT.dm.players(), ts = to === 'all' ? TT.dm.everyone() : ps.filter(p => p.c.peer === to);
     if (!ts.length) { toast(ps.length ? 'That player has left.' : 'No players at the table yet.'); return; }
     showing = { id, to };
     ts.forEach(pl => sendTo(pl, l));
-    const readers = ts.filter(pl => canRead(l, pl).yes).map(p => p.name);
+    const readers = ts.filter(pl => !pl.table && canRead(l, pl).yes).map(p => p.name);
     toast(`Showing “${l.title}”. ${readers.length ? 'Can read it: ' + readers.join(', ') : 'Nobody can read it.'}`);
     renderEd();
   }
