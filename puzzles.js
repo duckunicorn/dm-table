@@ -22,7 +22,7 @@
   });
 
   // ---------- running a puzzle ----------
-  const targets = () => { const ps = TT.dm.players(); return !live ? [] : live.to === 'all' ? ps : ps.filter(p => p.c.peer === live.to); };
+  const targets = () => { const ps = TT.dm.players(); return !live ? [] : live.to === 'all' ? TT.dm.everyone() : ps.filter(p => p.c.peer === live.to); };
   function broadcast() { if (!live) return; const p = get(live.id); if (!p) return; const v = view(p, live.st); targets().forEach(pl => TT.dm.send(pl, { t: 'pz', v })); renderLive(); }
   function showPz(id, to) {
     const p = get(id); if (!p) return;
