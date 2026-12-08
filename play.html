@@ -56,9 +56,10 @@
       <span class="muted small">Volume</span>
       <input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Your volume">
     </div>
+    <label class="row small muted" data-only="inperson" title="At the table the music plays from the DM’s speaker. Turn this on to hear it on this device too."><input type="checkbox" class="switch" id="phoneSound"> Sound on this device</label>
     <label class="row small muted"><input type="checkbox" class="switch" id="wake" checked> Keep screen on</label>
     <label class="row small muted" title="Rain, fog, lightning and other effects the DM adds"><input type="checkbox" class="switch" id="fxOn" checked> Screen effects</label>
-    <button class="small" id="pipOpen" hidden title="A small window that stays on top of your character sheet and Discord">⧉ Mini player</button>
+    <button class="small" id="pipOpen" data-only="online" hidden title="A small window that stays on top of your character sheet and Discord">⧉ Mini player</button>
     <button class="small" id="letterOpen" hidden>📜 Writing</button>
     <button class="small" id="pzOpen" hidden>🧩 Puzzle</button>
     <a href="./" class="small">Leave</a>
