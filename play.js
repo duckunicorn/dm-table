@@ -18,12 +18,17 @@
   let peer = null, peerReady = null, conn = null, attempt = null, retryT = null;
   let joined = false, state = null, wakeLock = null, liveCall = null;
   let name = store.get('tt.name', '');
+  // the table screen: a tablet in the middle of an in-person table, showing what everyone should see
+  let asTable = new URLSearchParams(location.search).get('as') === 'table' || store.get('tt.asTable.' + code, false);
   let dismissedBanner = store.get('tt.banner.' + code, null);
   const pending = new Map();
 
   $('#codeLbl').textContent = code;
   $('#gateCode').textContent = code;
   $('#gateName').value = name;
+  $('#gateTable').checked = asTable;
+  const gateLook = () => { $('#gateName').hidden = $('#gateTable').checked; };
+  $('#gateTable').addEventListener('change', gateLook); gateLook();
   const savedVol = store.get('tt.vol', 1);
   $('#vol').value = savedVol;
   engine.setUserVol(savedVol);
@@ -36,7 +41,7 @@
   const send = m => { if (conn && conn.open) conn.send(m); };
   // other parts of the player page (playx.js) listen for their own messages
   const handlers = {};
-  TT.play = { send, toast, on: (t, fn) => { (handlers[t] ||= []).push(fn); }, name: () => name };
+  TT.play = { send, toast, on: (t, fn) => { (handlers[t] ||= []).push(fn); }, name: () => name, isTable: () => asTable };
   function need(id) { if (asked.has(id) || !conn?.open) return; asked.add(id); send({ t: 'need', id }); }
 
   // ---------- connection to the DM's screen ----------
@@ -67,7 +72,7 @@
 
   function connect() {
     return new Promise((resolve, reject) => {
-      const c = peer.connect(PREFIX + code, { reliable: true, metadata: { name } });
+      const c = peer.connect(PREFIX + code, { reliable: true, metadata: { name, table: asTable } });
       const timer = setTimeout(() => { if (attempt) { attempt = null; try { c.close(); } catch {} reject(new Error('timeout')); } }, 15000);
       attempt = { reject: e => { clearTimeout(timer); reject(e); } };
       c.on('open', () => { clearTimeout(timer); attempt = null; attach(c); resolve(c); });
@@ -145,8 +150,11 @@
   // ---------- join ----------
   $('#gateForm').addEventListener('submit', async e => {
     e.preventDefault();
-    name = $('#gateName').value.trim() || 'Adventurer';
-    store.set('tt.name', name);
+    asTable = $('#gateTable').checked;
+    store.set('tt.asTable.' + code, asTable);
+    document.body.classList.toggle('table-screen', asTable);
+    if (asTable) name = 'Table screen';
+    else { name = $('#gateName').value.trim() || 'Adventurer'; store.set('tt.name', name); }
     $('#gateErr').textContent = '';
     $('#gateBtn').disabled = true; $('#gateBtn').textContent = 'Finding your table…';
     const unlocking = engine.unlock(); // start inside the tap
