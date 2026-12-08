@@ -161,6 +161,8 @@
     engine,
     liveStream: () => liveStream,
     setRec: rec => { state.rec = { ...state.rec, ...rec }; emitState(0.3); applyHear(); },
+    // how the table plays (modes.js): players' phones stay quiet in person unless they're the table screen
+    setPlay: p => { const n = { ...(state.play || {}), ...p }; if (JSON.stringify(n) === JSON.stringify(state.play)) return; state.play = n; emitState(0.5); },
     refreshPlayers: () => renderPlayers(),
     nowPlaying: () => { const m = state.music; return m && !m.pausedAt ? (INDEX.get(m.id)?.name || '') : ''; },
     // screen effects, themes and scenes (weather panel, run sheet)
