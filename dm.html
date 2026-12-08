@@ -18,18 +18,21 @@
         <div class="code" id="code">····</div>
       </div>
       <label class="camp-pick"><span class="muted small">Playing</span><select id="campSel" aria-label="Campaign or one-shot"></select></label>
+      <label class="camp-pick"><span class="muted small">Table</span><select id="modeSel" aria-label="Online or in person"><option value="online">🌐 Online</option><option value="inperson">🎲 In person</option></select></label>
+      <label class="camp-pick"><span class="muted small">Recording</span><select id="recLvl" aria-label="Recording features"><option value="off">Off</option><option value="recap">Recap only</option><option value="podcast">Full podcast</option></select></label>
       <button id="copyLink">Copy join link</button>
       <span class="pill"><span class="dot" id="conn"></span><span id="pcount">Starting…</span></span>
     </div>
     <div class="toggles">
-      <label class="row small" title="Play the audio on this device too"><input type="checkbox" class="switch" id="hear"> Hear it here</label>
+      <label class="row small" title="Play the audio on this device too" data-only="online"><input type="checkbox" class="switch" id="hear"> Hear it here</label>
+      <label class="row small" data-only="inperson" title="Where the music and effects play in the room">Sound from <select id="soundFrom" class="small" style="width:auto"><option value="dm">This laptop</option><option value="table">Table screen</option></select></label>
       <label class="row small" title="When off, players don't see track names"><input type="checkbox" class="switch" id="showNames"> Show track names</label>
       <label class="row small" style="width:210px">Master <input type="range" id="master" min="0" max="1" step="0.01" aria-label="Master volume for everyone"></label>
-      <button id="offTop" hidden aria-pressed="false" title="Pause the recording for table talk you don't want kept (O on the Recording tab)">Off the record</button>
+      <button id="offTop" data-rec="podcast" hidden aria-pressed="false" title="Pause the recording for table talk you don't want kept (O on the Recording tab)">Off the record</button>
       <button class="danger" id="stopAll" title="Fade out music and ambience (Esc)">Stop all</button>
     </div>
   </header>
-  <div class="off-banner" id="offBanner" hidden role="status">⏸ Off the record. Nothing is being recorded. Players see this too.</div>
+  <div class="off-banner" id="offBanner" data-rec="podcast" hidden role="status">⏸ Off the record. Nothing is being recorded. Players see this too.</div>
 
   <nav class="tabs" role="tablist" aria-label="DM screen sections">
     <button role="tab" id="tabBtnSound" aria-selected="true" aria-controls="tabSound">Soundboard</button>
@@ -37,7 +40,7 @@
     <button role="tab" id="tabBtnParty" aria-selected="false" aria-controls="tabParty">Party</button>
     <button role="tab" id="tabBtnTable" aria-selected="false" aria-controls="tabTable">Handouts &amp; puzzles</button>
     <button role="tab" id="tabBtnNotes" aria-selected="false" aria-controls="tabNotes">Notes &amp; AI</button>
-    <button role="tab" id="tabBtnRec" aria-selected="false" aria-controls="tabRec">Recording <span class="pill rec-pill" id="recBadge" hidden><span class="dot live"></span>REC</span></button>
+    <button data-rec="on" role="tab" id="tabBtnRec" aria-selected="false" aria-controls="tabRec">Recording <span class="pill rec-pill" id="recBadge" hidden><span class="dot live"></span>REC</span></button>
   </nav>
 
   <div class="run-bar" id="runBar" hidden>
@@ -175,9 +178,10 @@
           <div class="hstack" id="spBack" hidden><button class="small" id="spBackBtn">← Back</button><b class="small" id="spOpenName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b></div>
           <input id="spQ" type="text" placeholder="Search Spotify" aria-label="Search Spotify" hidden>
           <div class="list sp-list" id="spList" style="margin-top:0"></div>
-          <div class="hstack" style="justify-content:space-between"><button class="small" id="spToPlayers" title="Show what’s playing on players’ screens so they can play it on their own accounts">Show to players too</button><button class="ghost small" id="spLogout">Disconnect</button></div>
+          <div class="hstack" style="justify-content:space-between"><button class="small" id="spToPlayers" data-only="online" title="Show what’s playing on players’ screens so they can play it on their own accounts">Show to players too</button><button class="ghost small" id="spLogout">Disconnect</button></div>
         </div>
         <div class="err" id="spErr" role="alert"></div>
+        <div data-only="online">
         <hr class="sep">
         <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">For players</h3>
         <p class="muted small" style="margin:6px 0 0">Spotify’s rules don’t allow streaming it to other people, so players play this link on their own accounts. It won’t be perfectly in sync.</p>
@@ -186,6 +190,7 @@
           <button type="submit">Send</button>
         </form>
         <div class="hstack" id="spotNow" hidden style="margin-top:8px"><span class="muted small" style="flex:1">Players see: <span id="spotLabel"></span></span><button class="small" id="spotClear">Remove</button></div>
+        </div>
         </div>
       </section>
 
@@ -227,7 +232,7 @@
       <form class="hstack" id="cueAdd" style="margin-top:8px"><select id="cueAddSel" style="flex:1" aria-label="Sound effect to play at random"></select><button type="submit" class="small">Add</button></form>
     </section>
 
-      <section class="panel" id="livePanel">
+      <section class="panel" id="livePanel" data-only="online">
         <h2>Live audio <span class="pill" id="liveBadge" hidden><span class="dot live"></span>Live</span></h2>
         <p class="muted small" style="margin:6px 0 0">Stream sound from Pocket Bard or another app to every player, mixed with the soundboard.</p>
         <div class="stack" id="liveIdle">
@@ -449,24 +454,26 @@
           <div><div class="rec-time" id="recTime">0:00</div><div class="muted small" id="recInfo"></div></div>
         </div>
         <input id="recName" type="text" maxlength="100" placeholder="Episode name (optional)" aria-label="Episode name">
-        <button id="recOff" hidden aria-pressed="false" title="Silence every track until you come back on the record. The gap is marked as a cut.">⏸ Off the record (O)</button>
-        <input id="recMarkLbl" type="text" maxlength="80" placeholder="Marker label (optional), e.g. “Dragon fight starts”" aria-label="Marker label">
-        <div class="mark-btns">
+        <button data-rec="podcast" id="recOff" hidden aria-pressed="false" title="Silence every track until you come back on the record. The gap is marked as a cut.">⏸ Off the record (O)</button>
+        <input data-rec="podcast" id="recMarkLbl" type="text" maxlength="80" placeholder="Marker label (optional), e.g. “Dragon fight starts”" aria-label="Marker label">
+        <div data-rec="podcast" class="mark-btns">
           <button data-mark="highlight" disabled title="A great moment for a clip or trailer (H)">★ Highlight (H)</button>
           <button data-mark="chapter" disabled title="Start of a new part of the episode (C)">§ Chapter (C)</button>
           <button data-mark="cut" id="markCut" disabled title="Press once where a part to cut starts, again where it ends (X)">✂ Cut (X)</button>
           <button data-mark="note" disabled title="A plain marker (M, or Enter in the label box)">• Marker (M)</button>
         </div>
-        <ul class="rec-marks small" id="recMarks"></ul>
-        <button class="ghost small" id="recUndo" hidden>Undo last marker</button>
-        <p class="muted small" style="margin:0">Changing scene adds a chapter, and every music change is logged, automatically.</p>
+        <ul data-rec="podcast" class="rec-marks small" id="recMarks"></ul>
+        <button data-rec="podcast" class="ghost small" id="recUndo" hidden>Undo last marker</button>
+        <p class="muted small" data-rec="podcast" style="margin:0">Changing scene adds a chapter, and every music change is logged, automatically.</p>
+        <p class="muted small" data-only-rec="recap" style="margin:0">Recap only: records just your mic, for a transcript and a session recap saved to your notes. Switch Recording to “Full podcast” at the top for separate tracks, markers and exports.</p>
         <div class="err" id="recErr" role="alert"></div>
         <hr class="sep">
         <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Sources</h3>
-        <label class="row small"><input type="checkbox" class="switch" id="recAsk"> Ask players to share their mics</label>
-        <label class="row small"><input type="checkbox" class="switch" id="recTable"> Record the table’s sound (effects, ambience, music and live share, each as its own track)</label>
+        <label class="row small" data-rec="podcast" data-only="online"><input type="checkbox" class="switch" id="recAsk"> Ask players to share their mics</label>
+        <label class="row small" data-rec="podcast"><input type="checkbox" class="switch" id="recTable"> Record the table’s sound (effects, ambience, music and live share, each as its own track)</label>
         <div class="hstack"><select id="recMicDev" style="flex:1" aria-label="Your microphone"><option value="">Default microphone</option></select><button id="recMicAdd">Add my mic</button><button class="ghost" id="recMicDrop" hidden>Remove my mic</button></div>
         <label class="row small"><input type="checkbox" class="switch" id="recNs"> Browser noise and echo reduction on my mic</label>
+        <div data-rec="podcast" class="stack">
         <hr class="sep">
         <h3 class="small" style="font-family:inherit;color:var(--gold);margin:0">Mic check</h3>
         <p class="muted small" style="margin:0">Checks everyone’s mic before you start: too quiet, clipping, background noise, and whether speakers leak into the mic.</p>
@@ -481,15 +488,16 @@
           <label class="row small" id="recKeepRow"><input type="checkbox" class="switch" id="recKeep"> Also keep a copy in this browser</label>
         </div>
         <p class="muted small" id="recNoFolder" hidden>This browser can’t save straight to a folder. Recordings stay in the browser until you download them. Chrome, Edge and Opera can.</p>
+        </div>
         <label class="row small"><input type="checkbox" class="switch" id="recAutoTx"> Transcribe as I go (needs a Gemini key)</label>
-        <details class="small muted"><summary>Tips for good podcast audio</summary>
+        <details class="small muted" data-rec="podcast"><summary>Tips for good podcast audio</summary>
           <p>Everyone on headphones stops the table’s sound and other voices leaking into each mic. Players can tick “I’m wearing headphones” for better quality.</p>
           <p>Each source becomes its own track, plus a full mix and a mix without music (for adding your own music later). Players who share their mic also send a better-quality “studio” track at the end. Use those in your editor if they sound better.</p>
           <p>Tell everyone you’re recording, and get their OK before you publish. Players always see a “Recording” notice.</p>
           <p>Music from Spotify or most commercial tracks can’t go into a published podcast. Use music you have the rights to (royalty-free or Creative Commons with credit).</p>
         </details>
       </section>
-      <section class="panel">
+      <section class="panel" data-rec="podcast">
         <h2>Mixer</h2>
         <p class="muted small" style="margin:6px 0 0">Volume and filters change what’s recorded. “Listen” plays a source through your speakers (use headphones).</p>
         <div class="mixer" id="mixer"></div>
@@ -687,5 +695,6 @@
 <script src="lang.js"></script>
 <script src="vcues.js"></script>
 <script src="planner.js"></script>
+<script src="modes.js"></script>
 </body>
 </html>
