@@ -35,7 +35,7 @@
     const c = camp();
     const scenes = TT.dm.scenes().map(s => s.name);
     const hos = TT.handouts?.list() || [];
-    return `${c.kind === 'oneshot' ? 'One-shot' : 'Campaign'}: "${c.name}"
+    return `${c.kind === 'oneshot' ? 'One-shot' : 'Campaign'}: "${c.name}" (played ${TT.mode?.inPerson?.() ? 'in person, around a table with a tablet as the shared table screen' : 'online, over Discord'})
 
 The party:
 ${partyText()}
