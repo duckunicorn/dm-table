@@ -175,8 +175,15 @@
   $('#fxOn').checked = fx.enabled;
   $('#fxOn').addEventListener('change', e => { store.set('tt.fxOn', e.target.checked); fx.setEnabled(e.target.checked); });
 
+  // In person the music plays from the DM's speaker (or the table screen), so phones stay quiet unless the player wants it.
+  const inPerson = () => state?.play?.mode === 'inperson';
+  const soundHere = () => !inPerson() || (TT.play.isTable?.() ? state.play.sound === 'table' : $('#phoneSound').checked);
+  $('#phoneSound').checked = store.get('tt.phoneSound', false);
+  $('#phoneSound').addEventListener('change', async e => { store.set('tt.phoneSound', e.target.checked); if (e.target.checked) await engine.unlock(); engine.setEnabled(soundHere()); });
   function onState(s, fade = 2) {
     state = s;
+    document.body.classList.toggle('mode-inperson', inPerson());
+    if (engine.enabled !== soundHere()) engine.setEnabled(soundHere());
     TT.fx.applyTheme(s.theme);
     fx.set(s.fx || { w: 'none', dark: 0, tint: 'none', flicker: false });
     engine.apply(s, fade);
@@ -211,7 +218,7 @@
     const ok = sp && /^(playlist|album|track|episode|show|artist)$/.test(sp.type) && /^[A-Za-z0-9]+$/.test(sp.id);
     const src = ok ? `https://open.spotify.com/embed/${sp.type}/${sp.id}?theme=0` : '';
     const box = $('#spot');
-    box.hidden = !ok;
+    box.hidden = !ok || inPerson();
     if (ok && box.dataset.src !== src) {
       box.dataset.src = src;
       box.innerHTML = `<iframe title="Spotify" src="${src}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe><p>The DM picked this on Spotify. Press play to hear it on your own account (log in to Spotify in this browser for full tracks). Lower the volume here if it clashes.</p>`;
