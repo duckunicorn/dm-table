@@ -82,8 +82,8 @@
   function setStatus() {
     const online = peer && peer.open;
     $('#conn').className = 'dot' + (online ? ' on' : '');
-    const n = conns.size;
-    $('#pcount').textContent = !online ? (peer && !peer.destroyed ? 'Connecting…' : 'Offline, retrying…') : n + (n === 1 ? ' player' : ' players');
+    const all = [...conns.values()], n = all.filter(p => !p.table).length, tbl = all.some(p => p.table);
+    $('#pcount').textContent = !online ? (peer && !peer.destroyed ? 'Connecting…' : 'Offline, retrying…') : n + (n === 1 ? ' player' : ' players') + (tbl ? ' · 📺 table' : '');
   }
 
   function startHost() {
@@ -119,7 +119,8 @@
 
   function onConn(c) {
     c.on('open', () => {
-      const pl = { c, name: String(c.metadata?.name || '').trim().slice(0, 24) || 'Adventurer', ready: false, sent: new Set() };
+      const pl = { c, name: String(c.metadata?.name || '').trim().slice(0, 24) || 'Adventurer', ready: false, sent: new Set(), table: !!c.metadata?.table };
+      if (pl.table) pl.name = 'Table screen';
       conns.set(c.peer, pl);
       c.send({ t: 'state', state: playerView(state), fade: 1.5 });
       renderPlayers();
@@ -155,7 +156,10 @@
   };
   TT.dm = {
     on: (ev, fn) => hooks.on(ev, fn),
-    players: () => [...conns.values()],
+    players: () => [...conns.values()].filter(p => !p.table),
+    // the shared screen in the middle of the table (in person); it gets everything sent to everyone
+    table: () => [...conns.values()].find(p => p.table) || null,
+    everyone: () => [...conns.values()],
     send: (pl, m) => { if (pl?.c?.open) pl.c.send(m); },
     broadcast: m => broadcast(m),
     engine,
@@ -383,7 +387,8 @@
 
   function renderPlayers() {
     setStatus();
-    const ps = [...conns.values()];
+    const ps = [...conns.values()].filter(p => !p.table), tbl = [...conns.values()].find(p => p.table);
+    $('#tableScreen').innerHTML = tbl ? `<span class="dot on"></span> Table screen connected${tbl.ready ? '' : ' <span class="muted small">· tap it to turn on sound</span>'}` : '<span class="dot"></span> No table screen. On the tablet: open this site, enter the table code, and tick “This is the table screen”.';
     $('#players').innerHTML = ps.map(p => `<li><span class="dot${p.ready ? ' on' : ''}"></span>${esc(p.name)}${p.micStream ? ' <span class="muted small" title="Sharing their microphone for the recording">· 🎙 mic</span>' : ''}${p.ready ? '' : ' <span class="muted small">· sound not on yet</span>'}</li>`).join('')
       || '<li class="empty">No one has joined. Share the code or the link.</li>';
   }
